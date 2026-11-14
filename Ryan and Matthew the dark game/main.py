@@ -30,6 +30,8 @@ BOSS3_HP = 1000
 GOLD_SWORD_DAMAGE = 24
 DIAMOND_SWORD_DAMAGE = 18
 DIAMOND_SWORD_CHANCE = 0.10
+SHARK_67_CHANCE = 0.9999999999
+SHARK_67_DAMAGE = 67
 VOID_BLADE_DAMAGE = 40
 ZOMBIE_DAMAGE = 12
 BOSS_DAMAGE = 25
@@ -40,6 +42,30 @@ BOSS_ATTACK_INTERVAL = 0.75
 ZOMBIE_SPEED = 0.55
 BOSS_SPEED = 0.75
 BOSS3_SPEED = 0.85
+BOSS7_HP = 700
+BOSS7_DAMAGE = 18
+BOSS7_SPEED = 0.62
+BOSS7_SLAM_DAMAGE = 16
+BOSS7_SLAM_INTERVAL = 8.0
+BOSS7_SLAM_RANGE = 3.2
+PIT_BOSS_LAST = 15
+
+
+def pit_boss_stats(tier: int) -> tuple[int, int, float, int]:
+    """HP, melee, speed, and slam for pit bosses 7 through 15."""
+    step = max(0, min(PIT_BOSS_LAST - 7, tier - 7))
+    return (
+        BOSS7_HP + step * 80,
+        BOSS7_DAMAGE + step * 2,
+        BOSS7_SPEED + step * 0.04,
+        BOSS7_SLAM_DAMAGE + step * 3,
+    )
+
+
+SPIKE_DAMAGE = 8
+LAVA_DAMAGE = 18
+SPIKE_INTERVAL = 0.55
+LAVA_INTERVAL = 0.40
 BOSS6_TELEPORT_INTERVAL = 4.0
 BOSS6_SPECIAL_INTERVAL = 7.0
 BOSS6_HEAL_INTERVAL = 1.0
@@ -111,6 +137,25 @@ DUNGEON_THREE = (
 
 DUNGEON_SIX = DUNGEON_THREE
 
+# Open pit, not a maze. ^ spikes, ~ lava. Both are floor, not walls.
+DUNGEON_SEVEN = (
+    "#################",
+    "#...............#",
+    "#...............#",
+    "#..^^^^.........#",
+    "#..^^^^.........#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#.........~~~~..#",
+    "#.........~~~~..#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#################",
+)
+
 DUNGEON_FOUR = (
     "###############",
     "#.............#",
@@ -176,13 +221,15 @@ class Enemy:
     hp: int
     max_hp: int
     boss: bool = False
-    kind: str = "zombie"  # zombie | boss67 | warden | boss3 | boss6 | boss6_guardian | boss6_healer
+    kind: str = "zombie"  # zombie | boss67 | warden | boss3 | boss6 | boss7 | boss6_guardian | boss6_healer
     alive: bool = True
     attack_timer: float = 0.0
     wander_angle: float = 0.0
     teleport_timer: float = BOSS6_TELEPORT_INTERVAL
     special_timer: float = BOSS6_SPECIAL_INTERVAL
     heal_timer: float = BOSS6_HEAL_INTERVAL
+    tier: int = 0
+    walk_phase: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -214,6 +261,7 @@ DIAMOND_SWORD_LOOT = Loot(
 )
 GOLD_SWORD_LOOT = Loot("Gold Sword", "weapon", GOLD_SWORD_DAMAGE, (255, 209, 79))
 VOID_BLADE_LOOT = Loot("Void Blade", "weapon", VOID_BLADE_DAMAGE, (180, 120, 255))
+SHARK_67_LOOT = Loot("67 Shark", "weapon", SHARK_67_DAMAGE, (64, 196, 188))
 
 
 def _loot_by_name() -> dict[str, Loot]:
@@ -223,6 +271,7 @@ def _loot_by_name() -> dict[str, Loot]:
         DIAMOND_SWORD_LOOT,
         GOLD_SWORD_LOOT,
         VOID_BLADE_LOOT,
+        SHARK_67_LOOT,
         *ZOMBIE_LOOT,
         *DEPTH_ZOMBIE_LOOT,
     )
@@ -267,6 +316,13 @@ ROOM_MAPS: tuple[RoomMap, ...] = (
         DUNGEON_SIX,
         (1.5, 1.5),
     ),
+    RoomMap(
+        "level-7",
+        "Level 7: Pit Arena",
+        "Bosses 7–15 in one pit. Feet walk. Boss 7 is the weak opener.",
+        DUNGEON_SEVEN,
+        (2.5, 2.5),
+    ),
 )
 
 # Full campaign order (Boss 3 is the finale).
@@ -303,21 +359,23 @@ class DungeonGame:
         self._grant_buffer: list[dict] = []
         self._seen_grants: set[int] = set()
         self._hurt_cooldown = 0.0
+        self._trap_timer = 0.0
         self._applied_room: str | None = None
+        self.shark_kept = False
+        self.weapon_bonus = 0
+        self.weapon_name = "Crypt Blade"
+        self.armor_value = 0
+        self.armor_name = "None"
+        self.health_potions = 3
+        self.selected_slot = 0
         self.reset()
 
     def reset(self) -> None:
         self.health = 100
         self.kills = 0
-        self.weapon_bonus = 0
-        self.weapon_name = "Crypt Blade"
-        self.armor_value = 0
-        self.armor_name = "None"
         self.loot_drops: list[LootDrop] = []
         self.attack_timer = 0.0
         self.attack_flash = 0.0
-        self.selected_slot = 0
-        self.health_potions = 3
         self.stage_index = 0
         self.respawn_timer = 0.0
         self.won = False
@@ -328,6 +386,7 @@ class DungeonGame:
         self._grant_buffer = []
         self._applied_room = None
         self._hurt_cooldown = 0.0
+        self._trap_timer = 0.0
         if self.campaign_mode:
             self._load_room(CAMPAIGN_KEYS[0])
         else:
@@ -432,6 +491,20 @@ class DungeonGame:
                     kind="boss6_guardian",
                 ),
             ]
+        if room_key == "level-7":
+            return [
+                Enemy(
+                    8.5,
+                    7.5,
+                    "Boss 7",
+                    BOSS7_HP,
+                    BOSS7_HP,
+                    boss=True,
+                    kind="boss7",
+                    special_timer=BOSS7_SLAM_INTERVAL,
+                    tier=7,
+                ),
+            ]
         if room_key == "crossroads":
             return [
                 Enemy(7.5, 2.5, "Grove Beast", ZOMBIE_HP, ZOMBIE_HP, wander_angle=0.9),
@@ -449,7 +522,9 @@ class DungeonGame:
 
     def _advance_stage(self) -> None:
         for drop in self.loot_drops:
-            if drop.loot.kind == "weapon" and drop.loot.value > self.weapon_bonus:
+            if drop.loot.name == SHARK_67_LOOT.name:
+                self._keep_shark()
+            elif drop.loot.kind == "weapon" and drop.loot.value > self.weapon_bonus:
                 self.weapon_bonus = drop.loot.value
                 self.weapon_name = drop.loot.name
             elif drop.loot.kind == "armor" and drop.loot.value > self.armor_value:
@@ -458,21 +533,46 @@ class DungeonGame:
         self.loot_drops.clear()
         if not self.campaign_mode:
             self.won = True
-            self.message = f"{self.stage_name} cleared! Esc menu · R replay."
+            self.message = f"{self.stage_name} cleared! Gear stays in your inventory. Esc menu · R replay."
             self.message_timer = 999
             return
         if self.stage_index < len(CAMPAIGN_KEYS) - 1:
             self._load_stage(self.stage_index + 1)
         else:
             self.won = True
-            self.message = "Campaign cleared — Boss 3 falls! Esc menu · R replay."
+            self.message = "Campaign cleared — Boss 3 falls! Your inventory is kept. Esc menu · R replay."
             self.message_timer = 999
 
-    def is_wall(self, x: float, y: float) -> bool:
+    def cell_at(self, x: float, y: float) -> str:
+        """Return the map character under a point. Out of bounds counts as a wall."""
         cell_x, cell_y = int(x), int(y)
         if not (0 <= cell_y < len(self.dungeon_map) and 0 <= cell_x < len(self.dungeon_map[cell_y])):
-            return True
-        return self.dungeon_map[cell_y][cell_x] == "#"
+            return "#"
+        return self.dungeon_map[cell_y][cell_x]
+
+    def is_wall(self, x: float, y: float) -> bool:
+        return self.cell_at(x, y) == "#"
+
+    def _apply_floor_traps(self, dt: float) -> None:
+        """Spikes and lava are walkable. Standing on them hurts on a timer."""
+        self._trap_timer = max(0.0, self._trap_timer - dt)
+        if self.health <= 0 or self._trap_timer > 0:
+            return
+        tile = self.cell_at(self.x, self.y)
+        if tile == "^":
+            self.health -= SPIKE_DAMAGE
+            self._trap_timer = SPIKE_INTERVAL
+            self.message = "Spikes pierce you!"
+            self.message_timer = 0.6
+        elif tile == "~":
+            self.health -= LAVA_DAMAGE
+            self._trap_timer = LAVA_INTERVAL
+            self.message = "Lava burns you!"
+            self.message_timer = 0.6
+        else:
+            return
+        if self.health <= 0:
+            self._begin_death()
 
     def move(self, forward: float, sideways: float, dt: float) -> None:
         if self.health <= 0 or self.won:
@@ -497,7 +597,13 @@ class DungeonGame:
             self.message = "You swing."
             self.message_timer = 0.35
             return True
-        return self.resolve_strike(self.x, self.y, self.angle, self.weapon_bonus)
+        return self.resolve_strike(self.x, self.y, self.angle, self._strike_bonus())
+
+    def _strike_bonus(self) -> int:
+        """Damage bonus of the hotbar slot you are holding. The shark is its own slot."""
+        if self.selected_slot == 4 and self.shark_kept:
+            return SHARK_67_DAMAGE
+        return self.weapon_bonus
 
     def resolve_strike(
         self,
@@ -536,9 +642,21 @@ class DungeonGame:
                         self.message = "The Warden falls! Gold Sword replaces your Iron Sword."
                     elif enemy.kind == "boss3":
                         self._give_loot(VOID_BLADE_LOOT, striker_id)
-                        self.message = "Boss 3 falls! Void Blade surges into your grip."
+                        # 99.99999999% extra drop. The Void Blade is still guaranteed. The shark stays in inventory.
+                        if self.rng.random() < SHARK_67_CHANCE:
+                            self.loot_drops.append(LootDrop(enemy.x, enemy.y, SHARK_67_LOOT))
+                            self.message = "Boss 3 falls! A 67 Shark drops!"
+                        else:
+                            self.message = "Boss 3 falls! Void Blade surges into your grip."
                     elif enemy.kind == "boss6":
                         self.message = "Boss 6 falls! The arena is yours."
+                    elif enemy.kind == "boss7":
+                        nxt = self._summon_next_pit_boss(enemy)
+                        if nxt is None:
+                            self._drop_loot(enemy)
+                            self.message = "Boss 15 falls! The pit is clear."
+                        else:
+                            self.message = f"{nxt.name} stomps into the pit!"
                     elif enemy.kind in ("boss6_healer", "boss6_guardian") and not any(
                         protector.alive
                         and protector.kind in ("boss6_healer", "boss6_guardian")
@@ -608,8 +726,17 @@ class DungeonGame:
             loot = self.rng.choice(loot_table)
         self.loot_drops.append(LootDrop(enemy.x, enemy.y, loot))
 
+    def _keep_shark(self) -> None:
+        """Store the 67 Shark. Reset and new rooms do not remove it."""
+        self.shark_kept = True
+        self.message = "67 Shark is stored in your inventory. It stays."
+        self.message_timer = 1.8
+
     def _equip(self, loot: Loot) -> None:
         """Keep a drop when it is stronger than what is already held."""
+        if loot.name == SHARK_67_LOOT.name:
+            self._keep_shark()
+            return
         if loot.kind == "weapon":
             if loot.value > self.weapon_bonus:
                 self.weapon_bonus = loot.value
@@ -662,6 +789,8 @@ class DungeonGame:
             return self.attack()
         if self.selected_slot == 2 and self.weapon_bonus > 0:
             return self.attack()
+        if self.selected_slot == 4 and self.shark_kept:
+            return self.attack()
         if self.selected_slot == 1:
             if self.health_potions <= 0:
                 self.message = "Your health-potion slot is empty."
@@ -704,6 +833,7 @@ class DungeonGame:
             if forward or sideways:
                 length = math.hypot(forward, sideways)
                 self.move(forward / length, sideways / length, dt)
+            self._apply_floor_traps(dt)
 
         if self.net_role == "client":
             # Joiners mirror enemy positions from the host. They only feel hits.
@@ -714,6 +844,10 @@ class DungeonGame:
             enemy.attack_timer = max(0.0, enemy.attack_timer - dt)
             if enemy.kind == "boss6":
                 self._update_boss6(enemy, dt)
+                if self.health <= 0 and self.net_role != "host":
+                    return
+            elif enemy.kind == "boss7":
+                self._update_boss7(enemy, dt)
                 if self.health <= 0 and self.net_role != "host":
                     return
             elif enemy.kind == "boss6_healer":
@@ -734,7 +868,10 @@ class DungeonGame:
                         if self.net_role != "host":
                             return
             elif 0.05 < distance < (7.0 if enemy.kind == "boss3" else 6.0 if enemy.boss else 5.0):
+                origin = (enemy.x, enemy.y)
                 self._step_toward(enemy, target_x, target_y, self._chase_speed(enemy) * dt)
+                if (enemy.x, enemy.y) != origin:
+                    enemy.walk_phase += 10.0 * dt
 
         self._collect_loot()
 
@@ -766,6 +903,42 @@ class DungeonGame:
             self.message_timer = 1.5
             if self.health <= 0:
                 self._begin_death()
+
+    def _update_boss7(self, boss: Enemy, dt: float) -> None:
+        """Slam the whole pit. Melee and chase are handled by the shared loop."""
+        boss.special_timer = max(0.0, boss.special_timer - dt)
+        if boss.special_timer > 0 or self.health <= 0:
+            return
+        boss.special_timer = BOSS7_SLAM_INTERVAL
+        if math.hypot(boss.x - self.x, boss.y - self.y) > BOSS7_SLAM_RANGE:
+            return
+        _hp, _damage, _speed, slam = pit_boss_stats(boss.tier)
+        self.health -= slam
+        self.message = f"{boss.name} slams the pit! You lose {slam} health!"
+        self.message_timer = 1.5
+        if self.health <= 0:
+            self._begin_death()
+
+    def _summon_next_pit_boss(self, fallen: Enemy) -> Enemy | None:
+        """Bosses 7–14 call the next pit boss. Boss 15 ends the room."""
+        tier = fallen.tier if fallen.tier >= 7 else 7
+        if tier >= PIT_BOSS_LAST:
+            return None
+        nxt_tier = tier + 1
+        hp, _damage, _speed, _slam = pit_boss_stats(nxt_tier)
+        nxt = Enemy(
+            8.5,
+            7.5,
+            f"Boss {nxt_tier}",
+            hp,
+            hp,
+            boss=True,
+            kind="boss7",
+            special_timer=BOSS7_SLAM_INTERVAL,
+            tier=nxt_tier,
+        )
+        self.enemies.append(nxt)
+        return nxt
 
     def _update_boss6_healer(self, healer: Enemy, dt: float) -> None:
         boss = next(
@@ -834,6 +1007,9 @@ class DungeonGame:
 
     def _contact_hit(self, enemy: Enemy) -> tuple[int, float]:
         """Damage and cooldown for one enemy melee swing."""
+        if enemy.kind == "boss7":
+            _hp, damage, _speed, _slam = pit_boss_stats(enemy.tier)
+            return damage, 0.9
         if enemy.kind == "boss3":
             return BOSS3_DAMAGE, 0.55
         if enemy.kind == "warden":
@@ -846,6 +1022,9 @@ class DungeonGame:
 
     def _chase_speed(self, enemy: Enemy) -> float:
         """Move speed while an enemy is chasing a player."""
+        if enemy.kind == "boss7":
+            _hp, _damage, speed, _slam = pit_boss_stats(enemy.tier)
+            return speed
         if enemy.kind == "boss3":
             return BOSS3_SPEED
         if enemy.kind == "warden":
@@ -931,6 +1110,8 @@ class DungeonGame:
                 "teleport_timer": round(enemy.teleport_timer, 3),
                 "special_timer": round(enemy.special_timer, 3),
                 "heal_timer": round(enemy.heal_timer, 3),
+                "tier": enemy.tier,
+                "walk_phase": round(enemy.walk_phase, 3),
             }
             for enemy in self.enemies
         ]
@@ -1000,6 +1181,8 @@ class DungeonGame:
                         raw.get("special_timer", BOSS6_SPECIAL_INTERVAL)
                     ),
                     heal_timer=float(raw.get("heal_timer", BOSS6_HEAL_INTERVAL)),
+                    tier=int(raw.get("tier", 0)),
+                    walk_phase=float(raw.get("walk_phase", 0.0)),
                 )
             )
         self.loot_drops = []
@@ -1034,7 +1217,9 @@ class DungeonGame:
             if loot is None:
                 continue
             self._seen_grants.add(nonce)
-            if loot.name in (GOLD_SWORD_LOOT.name, VOID_BLADE_LOOT.name):
+            if loot.name == SHARK_67_LOOT.name:
+                self._keep_shark()
+            elif loot.name in (GOLD_SWORD_LOOT.name, VOID_BLADE_LOOT.name):
                 self.weapon_name = loot.name
                 self.weapon_bonus = loot.value
                 self.message = f"Equipped {loot.name}."
@@ -1086,6 +1271,7 @@ def _draw_boss_model(
     cy: int,
     size: int,
     parts: list[tuple[float, float, float, float, float, float, tuple[int, int, int]]],
+    phase: float = 0.0,
 ) -> pg.Rect:
     """Render a Bloxd-style boss as stacked 3D cubes. Parts are back-to-front by z."""
     unit = max(6.0, size / 8.0)
@@ -1094,14 +1280,26 @@ def _draw_boss_model(
     points: list[tuple[int, int]] = []
     shadow = pg.Rect(cx - size // 3, anchor_y - size // 16, size * 2 // 3, size // 8)
     pg.draw.ellipse(screen, (20, 16, 12), shadow)
-    for box in sorted(parts, key=lambda item: item[2]):
+    swing = math.sin(phase)
+    stepped: list[tuple[float, float, float, float, float, float, tuple[int, int, int]]] = []
+    for box in parts:
+        x, y, z, width, height, depth, color = box
+        # Cubes that sit on the ground are feet. Opposite feet step forward and lift.
+        if y <= 0.05:
+            side = -1.0 if x < 0 else 1.0
+            stride = swing * side * 0.75
+            lift = max(0.0, swing * side) * 0.55
+            stepped.append((x, y + lift, z + stride, width, height, depth, color))
+        else:
+            stepped.append(box)
+    for box in sorted(stepped, key=lambda item: item[2]):
         points.extend(_draw_cube(screen, cx, anchor_y, unit, box))
     xs = [point[0] for point in points]
     ys = [point[1] for point in points]
     return pg.Rect(min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
 
 
-def draw_boss_bear(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
+def draw_boss_bear(screen: pg.Surface, cx: int, cy: int, size: int, phase: float = 0.0) -> pg.Rect:
     """3D Bloxd bear: light-brown cubes, dark legs, red-eye cubes."""
     light = (176, 126, 78)
     mid = (140, 92, 52)
@@ -1125,10 +1323,11 @@ def draw_boss_bear(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
             (-0.85, 3.6, 1.7, 0.45, 0.45, 0.35, eye),
             (0.4, 3.6, 1.7, 0.45, 0.45, 0.35, eye),
         ],
+        phase,
     )
 
 
-def draw_boss_ghost(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
+def draw_boss_ghost(screen: pg.Surface, cx: int, cy: int, size: int, phase: float = 0.0) -> pg.Rect:
     """3D ghost: a pale cube sheet with a glowing front and hollow eyes."""
     sheet = (220, 235, 255)
     hem = (170, 195, 230)
@@ -1145,10 +1344,11 @@ def draw_boss_ghost(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
             (-0.7, 2.4, 0.9, 0.45, 0.55, 0.25, (25, 35, 55)),
             (0.25, 2.4, 0.9, 0.45, 0.55, 0.25, (25, 35, 55)),
         ],
+        phase,
     )
 
 
-def draw_boss_deer(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
+def draw_boss_deer(screen: pg.Surface, cx: int, cy: int, size: int, phase: float = 0.0) -> pg.Rect:
     """3D Bloxd deer: beige body cubes, dark spots, antler cubes."""
     beige = (214, 188, 140)
     dark = (118, 82, 48)
@@ -1175,7 +1375,76 @@ def draw_boss_deer(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
             (-1.15, 4.9, 0.1, 0.4, 0.22, 0.22, antler),
             (0.75, 4.9, 0.1, 0.4, 0.22, 0.22, antler),
         ],
+        phase,
     )
+
+
+PIT_PLATES = (
+    (120, 48, 42),
+    (150, 70, 40),
+    (170, 90, 30),
+    (140, 50, 80),
+    (90, 70, 150),
+    (50, 110, 140),
+    (40, 130, 80),
+    (160, 50, 50),
+    (200, 80, 20),
+)
+
+
+def draw_boss7(screen: pg.Surface, cx: int, cy: int, size: int, phase: float = 0.0, tier: int = 7) -> pg.Rect:
+    """3D pit boss. Ground cubes are feet and step with `phase`."""
+    iron = (70, 74, 86)
+    plate = PIT_PLATES[max(0, min(len(PIT_PLATES) - 1, tier - 7))]
+    lava = (255, 110, 30)
+    return _draw_boss_model(
+        screen,
+        cx,
+        cy,
+        size,
+        [
+            (-1.2, 0.0, -0.7, 0.7, 1.8, 0.7, iron),
+            (0.5, 0.0, -0.7, 0.7, 1.8, 0.7, iron),
+            (-1.5, 1.6, -0.9, 3.0, 2.4, 1.8, plate),
+            (-0.45, 2.2, 0.85, 0.9, 1.1, 0.35, lava),
+            (-0.7, 3.8, -0.2, 1.4, 1.3, 1.4, iron),
+            (-0.35, 4.4, 1.05, 0.28, 0.28, 0.2, lava),
+            (0.1, 4.4, 1.05, 0.28, 0.28, 0.2, lava),
+        ],
+        phase,
+    )
+
+
+def draw_floor_hazards(screen: pg.Surface, game: DungeonGame, depths: list[float], horizon: int) -> None:
+    """Billboard spikes and lava so the open pit reads in the raycast view."""
+    for row_i, row in enumerate(game.dungeon_map):
+        for col_i, tile in enumerate(row):
+            if tile not in ("^", "~"):
+                continue
+            wx, wy = col_i + 0.5, row_i + 0.5
+            dx, dy = wx - game.x, wy - game.y
+            distance = math.hypot(dx, dy)
+            relative_angle = (math.atan2(dy, dx) - game.angle + math.pi) % (2 * math.pi) - math.pi
+            if distance < 0.25 or abs(relative_angle) > FOV / 2 + 0.2:
+                continue
+            screen_x = int((0.5 + relative_angle / FOV) * SCREEN_W)
+            ray_index = min(RAY_COUNT - 1, max(0, screen_x // RAY_WIDTH))
+            if distance >= depths[ray_index]:
+                continue
+            size = min(90, max(8, int(SCREEN_H * 0.16 / distance)))
+            base_y = horizon + int(SCREEN_H * 0.18 / distance)
+            if tile == "^":
+                points = [
+                    (screen_x, base_y - size),
+                    (screen_x - size // 2, base_y),
+                    (screen_x + size // 2, base_y),
+                ]
+                pg.draw.polygon(screen, (190, 196, 210), points)
+                pg.draw.polygon(screen, (90, 96, 110), points, 1)
+            else:
+                pool = pg.Rect(screen_x - size, base_y - size // 3, size * 2, size // 2)
+                pg.draw.ellipse(screen, (220, 70, 18), pool)
+                pg.draw.ellipse(screen, (255, 160, 40), pool.inflate(-size // 2, -size // 6))
 
 
 def _draw_boss_chrome(
@@ -1296,6 +1565,8 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
             ):
                 pg.draw.circle(screen, color, canopy, max(6, radius))
 
+    draw_floor_hazards(screen, game, depths, horizon)
+
     for peer in game.remote_players:
         dx, dy = peer.x - game.x, peer.y - game.y
         distance = math.hypot(dx, dy)
@@ -1339,8 +1610,16 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
         center_y = horizon + int(SCREEN_H * 0.16 / distance)
         icon = pg.Rect(screen_x - size // 2, center_y - size // 2, size, size)
         pg.draw.circle(screen, (24, 22, 29), icon.center, size // 2 + 5)
-        pg.draw.rect(screen, drop.loot.color, icon, border_radius=max(2, size // 5))
-        pg.draw.rect(screen, (240, 233, 202), icon, 2, border_radius=max(2, size // 5))
+        if drop.loot.name == "67 Shark":
+            draw_shark(
+                screen,
+                icon.center,
+                max(28, size * 2),
+                phase=pg.time.get_ticks() * 0.006,
+            )
+        else:
+            pg.draw.rect(screen, drop.loot.color, icon, border_radius=max(2, size // 5))
+            pg.draw.rect(screen, (240, 233, 202), icon, 2, border_radius=max(2, size // 5))
         if size >= 24:
             loot_label = font.render(drop.loot.name, True, (255, 239, 199))
             screen.blit(loot_label, loot_label.get_rect(center=(screen_x, icon.top - 10)))
@@ -1367,7 +1646,7 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
         if distance >= depths[ray_index]:
             continue
         if enemy.kind == "boss6":
-            bounds = draw_boss_ghost(screen, screen_x, center_y, size)
+            bounds = draw_boss_ghost(screen, screen_x, center_y, size, enemy.walk_phase)
             _draw_boss_chrome(
                 screen,
                 big_font,
@@ -1380,7 +1659,7 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
             )
         elif enemy.kind == "boss3":
             # Boss 3: Bloxd.io deer (beige + spots + antlers).
-            bounds = draw_boss_deer(screen, screen_x, center_y, size)
+            bounds = draw_boss_deer(screen, screen_x, center_y, size, enemy.walk_phase)
             _draw_boss_chrome(
                 screen,
                 big_font,
@@ -1391,9 +1670,21 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
                 label_color=(240, 220, 160),
                 bar_color=(190, 140, 70),
             )
+        elif enemy.kind == "boss7":
+            bounds = draw_boss7(screen, screen_x, center_y, size, enemy.walk_phase, enemy.tier)
+            _draw_boss_chrome(
+                screen,
+                big_font,
+                bounds,
+                f"BOSS {enemy.tier}",
+                enemy.hp,
+                enemy.max_hp,
+                label_color=(255, 160, 90),
+                bar_color=(220, 70, 30),
+            )
         elif enemy.kind == "warden":
             # Boss 2: Bloxd-style ghost / spirit sheet.
-            bounds = draw_boss_ghost(screen, screen_x, center_y, size)
+            bounds = draw_boss_ghost(screen, screen_x, center_y, size, enemy.walk_phase)
             _draw_boss_chrome(
                 screen,
                 big_font,
@@ -1406,7 +1697,7 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
             )
         elif enemy.boss:
             # Boss 1: Bloxd.io big bear (light brown, red eyes).
-            bounds = draw_boss_bear(screen, screen_x, center_y, size)
+            bounds = draw_boss_bear(screen, screen_x, center_y, size, enemy.walk_phase)
             _draw_boss_chrome(
                 screen,
                 big_font,
@@ -1500,6 +1791,14 @@ _MC_SWORD_PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
         "H": (100, 65, 35),
         "G": (40, 140, 160),
     },
+    "67 Shark": {
+        "O": (20, 70, 80),
+        "L": (180, 245, 235),
+        "M": (64, 196, 188),
+        "D": (20, 110, 120),
+        "H": (90, 60, 40),
+        "G": (40, 50, 70),
+    },
     "Gold Sword": {
         "O": (120, 80, 20),
         "L": (255, 245, 160),
@@ -1533,6 +1832,67 @@ _MC_SWORD_PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
         "G": (120, 60, 200),
     },
 }
+
+
+def draw_shark(
+    screen: pg.Surface,
+    center: tuple[int, int],
+    length: int,
+    phase: float = 0.0,
+) -> None:
+    """Side-view shark. The tail swings around the body with `phase`."""
+    cx, cy = center
+    length = max(16, length)
+    body_h = max(8, length // 3)
+    body = pg.Rect(0, 0, int(length * 0.62), body_h)
+    body.midleft = (cx - length // 2 + length // 10, cy)
+    pg.draw.ellipse(screen, (78, 104, 122), body)
+    belly = pg.Rect(body.x + body.w // 6, body.centery - 1, int(body.w * 0.7), body_h // 2)
+    pg.draw.ellipse(screen, (226, 232, 236), belly)
+    snout = [
+        (body.right - 2, body.centery - body_h // 6),
+        (body.right + length // 7, body.centery + 1),
+        (body.right - 2, body.centery + body_h // 5),
+    ]
+    pg.draw.polygon(screen, (78, 104, 122), snout)
+    dorsal = [
+        (body.centerx - body_h // 3, body.top + 2),
+        (body.centerx + body_h // 2, body.top + 2),
+        (body.centerx - 2, body.top - body_h // 2),
+    ]
+    pg.draw.polygon(screen, (58, 78, 102), dorsal)
+    eye = (body.right - body.w // 5, body.centery - body_h // 6)
+    pg.draw.circle(screen, (16, 18, 22), eye, max(2, body_h // 6))
+    pg.draw.circle(screen, (245, 245, 245), (eye[0] + 1, eye[1] - 1), max(1, body_h // 12))
+    tooth_y = body.centery + body_h // 7
+    for tooth_x in range(body.right - body.w // 4, body.right, max(3, body_h // 5)):
+        pg.draw.polygon(
+            screen,
+            (245, 245, 245),
+            [(tooth_x, tooth_y), (tooth_x + 2, tooth_y), (tooth_x + 1, tooth_y + max(2, body_h // 8))],
+        )
+    pivot_x, pivot_y = body.left + 2, body.centery
+    swing = math.sin(phase) * 0.7
+    cos_s, sin_s = math.cos(swing), math.sin(swing)
+    tail_len = length * 0.42
+
+    def tail_point(dx: float, dy: float) -> tuple[int, int]:
+        return (
+            int(pivot_x + dx * cos_s - dy * sin_s),
+            int(pivot_y + dx * sin_s + dy * cos_s),
+        )
+
+    pg.draw.polygon(
+        screen,
+        (48, 62, 84),
+        [
+            tail_point(2, -body_h * 0.22),
+            tail_point(-tail_len, -body_h * 0.9),
+            tail_point(-tail_len * 0.45, 0),
+            tail_point(-tail_len, body_h * 0.9),
+            tail_point(2, body_h * 0.22),
+        ],
+    )
 
 
 def _sword_palette(weapon_name: str) -> dict[str, tuple[int, int, int]]:
@@ -1582,6 +1942,11 @@ def draw_held_item(screen: pg.Surface, game: DungeonGame) -> None:
         cy = base_y - int(swing * 50)
         angle = -28.0 - swing * 55.0
         blit_minecraft_sword(screen, game.weapon_name, (cx, cy), pixel=10, angle_deg=angle)
+    elif game.selected_slot == 4 and game.shark_kept:
+        cx = base_x - int(swing * 110)
+        cy = base_y - int(swing * 50)
+        angle = -28.0 - swing * 55.0
+        draw_shark(screen, (cx, cy), 150, phase=pg.time.get_ticks() * 0.006)
     elif game.selected_slot == 1:
         # Health potion bottle in the lower-right hand.
         raise_y = int(swing * 50)
@@ -1651,7 +2016,15 @@ def draw_minimap(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> p
                 max(1, int(cell) + 1),
                 max(1, int(cell) + 1),
             )
-            pg.draw.rect(screen, (48, 52, 68) if tile == "#" else (22, 26, 36), rect)
+            if tile == "#":
+                tile_color = (48, 52, 68)
+            elif tile == "^":
+                tile_color = (170, 176, 190)
+            elif tile == "~":
+                tile_color = (220, 80, 24)
+            else:
+                tile_color = (22, 26, 36)
+            pg.draw.rect(screen, tile_color, rect)
 
     for enemy in game.living_enemies:
         px, py = to_screen(enemy.x, enemy.y)
@@ -1662,6 +2035,8 @@ def draw_minimap(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> p
                 color = (150, 200, 255)
             elif enemy.kind in ("boss6", "boss6_guardian"):
                 color = (220, 80, 255)
+            elif enemy.kind == "boss7":
+                color = (255, 70, 30)
             else:
                 color = (255, 120, 70)
             radius = max(3, int(cell * 0.55))
@@ -1764,7 +2139,7 @@ def draw_hotbar(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> No
         "Potion",
         game.weapon_name[:9] if game.weapon_bonus else "",
         game.armor_name[:9] if game.armor_value else "",
-        "",
+        "67 Shark" if game.shark_kept else "",
     )
 
     for index in range(HOTBAR_SIZE):
@@ -1800,6 +2175,9 @@ def draw_hotbar(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> No
                 [(x + 36, top + 16), (x + 49, top + 22), (x + 46, top + 38), (x + 36, top + 47), (x + 26, top + 38), (x + 23, top + 22)],
             )
             count = f"-{game.armor_value}"
+        elif index == 4 and game.shark_kept:
+            draw_shark(screen, (slot.centerx, top + 28), 46, phase=pg.time.get_ticks() * 0.006)
+            count = "KEEP"
         else:
             count = ""
 
@@ -1833,9 +2211,12 @@ def draw_menu(
     sub = font.render("Solo maps, or create / join a room on the same WiFi.", True, (180, 190, 210))
     screen.blit(sub, sub.get_rect(center=(SCREEN_W // 2, 88)))
 
-    for index, (_key, label) in enumerate(menu_entries()):
-        y = 112 + index * 52
-        row = pg.Rect(120, y, SCREEN_W - 240, 44)
+    entries = menu_entries()
+    row_h = 36
+    gap = max(40, min(52, (SCREEN_H - 150) // max(1, len(entries))))
+    for index, (_key, label) in enumerate(entries):
+        y = 108 + index * gap
+        row = pg.Rect(120, y, SCREEN_W - 240, row_h)
         active = index == selected
         pg.draw.rect(screen, (50, 70, 50) if active else (22, 26, 38), row, border_radius=8)
         pg.draw.rect(screen, (180, 255, 160) if active else (70, 80, 100), row, 2, border_radius=8)

@@ -24,19 +24,25 @@ from main import (
     CAMPAIGN_KEYS,
     DUNGEON_FIVE,
     DUNGEON_FOUR,
+    DUNGEON_SEVEN,
     DUNGEON_THREE,
     DUNGEON_TWO,
+    LAVA_DAMAGE,
+    SPIKE_DAMAGE,
     DEPTH_ZOMBIE_LOOT,
     DungeonGame,
     GOLD_SWORD_DAMAGE,
     GOLD_SWORD_LOOT,
     HOTBAR_SIZE,
+    LootDrop,
     MINIMAP_SIZE,
     POTION_HEAL,
     RESPAWN_DELAY,
     ROOM_MAPS,
     SCREEN_H,
     SCREEN_W,
+    SHARK_67_CHANCE,
+    SHARK_67_DAMAGE,
     VOID_BLADE_LOOT,
     ZOMBIE_DAMAGE,
     ZOMBIE_HP,
@@ -63,11 +69,88 @@ class DungeonGameTests(unittest.TestCase):
         pg.quit()
 
     def test_dungeon_is_enclosed_and_rectangular(self) -> None:
-        for dungeon in (DUNGEON, DUNGEON_TWO, DUNGEON_THREE, DUNGEON_FOUR, DUNGEON_FIVE):
+        for dungeon in (DUNGEON, DUNGEON_TWO, DUNGEON_THREE, DUNGEON_FOUR, DUNGEON_FIVE, DUNGEON_SEVEN):
             self.assertTrue(all(len(row) == len(dungeon[0]) for row in dungeon))
             self.assertTrue(all(cell == "#" for cell in dungeon[0]))
             self.assertTrue(all(cell == "#" for cell in dungeon[-1]))
             self.assertTrue(all(row[0] == row[-1] == "#" for row in dungeon))
+
+    def test_boss7_arena_is_open_with_spike_and_lava(self) -> None:
+        """Pit has no interior maze walls. Spikes and lava hurt but do not block."""
+        interior = [row[1:-1] for row in DUNGEON_SEVEN[1:-1]]
+        self.assertTrue(all("#" not in row for row in interior))
+        tiles = "".join(DUNGEON_SEVEN)
+        self.assertIn("^", tiles)
+        self.assertIn("~", tiles)
+
+        game = DungeonGame()
+        game.start_room("level-7")
+        boss = next(enemy for enemy in game.enemies if enemy.kind == "boss7")
+        self.assertEqual(game.cell_at(boss.x, boss.y), ".")
+        self.assertFalse(game.is_wall(3.5, 3.5))
+        self.assertEqual(game.cell_at(3.5, 3.5), "^")
+        self.assertEqual(game.cell_at(10.5, 9.5), "~")
+
+        game.x, game.y = 3.5, 3.5
+        game.update(0.05, pg.key.get_pressed())
+        self.assertEqual(game.health, 100 - SPIKE_DAMAGE)
+        self.assertIn("Spikes", game.message)
+
+        game.health = 100
+        game._trap_timer = 0.0
+        game.x, game.y = 10.5, 9.5
+        game.update(0.05, pg.key.get_pressed())
+        self.assertEqual(game.health, 100 - LAVA_DAMAGE)
+        self.assertGreater(LAVA_DAMAGE, SPIKE_DAMAGE)
+
+    def test_boss7_is_nerfed_and_pit_runs_through_boss15(self) -> None:
+        game = DungeonGame()
+        game.start_room("level-7")
+        boss = next(enemy for enemy in game.enemies if enemy.kind == "boss7")
+        self.assertEqual(boss.tier, 7)
+        self.assertEqual(boss.max_hp, 700)
+        damage, cooldown = game._contact_hit(boss)
+        self.assertEqual(damage, 18)
+        self.assertGreaterEqual(cooldown, 0.85)
+        self.assertLess(game._chase_speed(boss), 0.85)
+
+        game.x, game.y = boss.x + 3.0, boss.y
+        boss.special_timer = 0.01
+        game.update(0.02, pg.key.get_pressed())
+        self.assertEqual(game.health, 100 - 16)
+
+        boss.hp = 1
+        game.x, game.y, game.angle = 8.5, 6.2, math.pi / 2
+        self.assertTrue(game.resolve_strike(game.x, game.y, game.angle, 0))
+        living = [enemy for enemy in game.living_enemies if enemy.kind == "boss7"]
+        self.assertEqual([enemy.name for enemy in living], ["Boss 8"])
+        self.assertGreater(living[0].max_hp, 700)
+        self.assertFalse(game.won)
+
+        living[0].tier = 15
+        living[0].name = "Boss 15"
+        living[0].hp = 1
+        self.assertTrue(game.resolve_strike(game.x, game.y, game.angle, 0))
+        self.assertEqual(game.living_enemies, [])
+
+    def test_pit_boss_feet_step(self) -> None:
+        from main import draw_boss7
+
+        def iron_pixels(phase: float) -> frozenset[tuple[int, int]]:
+            screen = pg.Surface((420, 420))
+            screen.fill((0, 0, 0))
+            draw_boss7(screen, 210, 200, 180, phase=phase)
+            return frozenset(
+                (x, y)
+                for y in range(420)
+                for x in range(420)
+                if screen.get_at((x, y))[:3] == (70, 74, 86)
+            )
+
+        planted = iron_pixels(0.0)
+        stepped = iron_pixels(math.pi / 2)
+        self.assertTrue(planted)
+        self.assertNotEqual(planted, stepped)
 
     def test_room_catalog_and_campaign_include_boss3(self) -> None:
         self.assertGreaterEqual(len(ROOM_MAPS), 5)
@@ -386,6 +469,32 @@ class DungeonGameTests(unittest.TestCase):
         self.assertTrue(game.won)
         self.assertEqual(game.room_key, "crossroads")
 
+    def test_beating_a_dungeon_keeps_inventory_in_the_next_room(self) -> None:
+        game = DungeonGame()
+        game.start_room("crossroads")
+        game.weapon_name = "Gold Sword"
+        game.weapon_bonus = GOLD_SWORD_DAMAGE
+        game.armor_name = "Bone Guard"
+        game.armor_value = 4
+        game.health_potions = 1
+        game.shark_kept = True
+        game.select_slot(4)
+        for enemy in game.enemies:
+            enemy.alive = False
+        game.loot_drops.append(LootDrop(1.5, 1.5, VOID_BLADE_LOOT))
+        game.update(0.01, pg.key.get_pressed())
+        self.assertTrue(game.won)
+        self.assertEqual(game.weapon_name, VOID_BLADE_LOOT.name)
+
+        game.start_room("crypt")
+        self.assertEqual(game.weapon_name, VOID_BLADE_LOOT.name)
+        self.assertEqual(game.weapon_bonus, VOID_BLADE_LOOT.value)
+        self.assertEqual(game.armor_name, "Bone Guard")
+        self.assertEqual(game.armor_value, 4)
+        self.assertEqual(game.health_potions, 1)
+        self.assertTrue(game.shark_kept)
+        self.assertEqual(game.selected_slot, 4)
+
     def test_boss3_grants_void_blade(self) -> None:
         game = DungeonGame()
         game.start_room("abyss")
@@ -402,6 +511,73 @@ class DungeonGameTests(unittest.TestCase):
         self.assertFalse(boss.alive)
         self.assertEqual(game.weapon_name, VOID_BLADE_LOOT.name)
         self.assertEqual(game.weapon_bonus, VOID_BLADE_LOOT.value)
+
+    def test_boss3_drops_67_shark_on_near_certain_roll(self) -> None:
+        """A roll under 99.99999999% stores a 67 Shark. An equal roll does not. It survives a new room."""
+
+        class FixedRoll:
+            def __init__(self, value: float) -> None:
+                self.value = value
+
+            def random(self) -> float:
+                return self.value
+
+        def kill_boss(roll: float) -> DungeonGame:
+            game = DungeonGame()
+            game.rng = FixedRoll(roll)  # type: ignore[assignment]
+            game.start_room("abyss")
+            boss = next(enemy for enemy in game.enemies if enemy.kind == "boss3")
+            for enemy in game.enemies:
+                if enemy is not boss:
+                    enemy.alive = False
+            boss.hp = 1
+            boss.x, boss.y = game.x + 1, game.y
+            game.attack()
+            return game
+
+        lucky = kill_boss(0.0)
+        self.assertEqual(SHARK_67_CHANCE, 0.9999999999)
+        shark = next(drop for drop in lucky.loot_drops if drop.loot.name == "67 Shark")
+        self.assertEqual(shark.loot.value, 67)
+        self.assertEqual(lucky.weapon_name, VOID_BLADE_LOOT.name)
+        shark.x, shark.y = lucky.x, lucky.y
+        lucky.update(0.01, pg.key.get_pressed())
+        self.assertTrue(lucky.shark_kept)
+        self.assertEqual(lucky.weapon_name, VOID_BLADE_LOOT.name)
+        lucky.start_room("crypt")
+        self.assertTrue(lucky.shark_kept)
+        zombie = next(enemy for enemy in lucky.enemies if not enemy.boss)
+        for enemy in lucky.enemies:
+            if enemy is not zombie:
+                enemy.alive = False
+        zombie.hp = 200
+        zombie.x, zombie.y = lucky.x + 1, lucky.y
+        lucky.select_slot(4)
+        lucky.attack()
+        self.assertEqual(zombie.hp, 200 - 15 - SHARK_67_DAMAGE)
+
+        unlucky = kill_boss(SHARK_67_CHANCE)
+        self.assertFalse(any(drop.loot.name == "67 Shark" for drop in unlucky.loot_drops))
+        self.assertFalse(unlucky.shark_kept)
+
+    def test_shark_tail_changes_when_it_swings(self) -> None:
+        from main import draw_shark
+
+        def tail_pixels(phase: float) -> frozenset[tuple[int, int]]:
+            screen = pg.Surface((220, 140))
+            screen.fill((0, 0, 0))
+            draw_shark(screen, (120, 70), 120, phase=phase)
+            return frozenset(
+                (x, y)
+                for y in range(140)
+                for x in range(220)
+                if screen.get_at((x, y))[:3] == (48, 62, 84)
+            )
+
+        planted = tail_pixels(0.0)
+        swung = tail_pixels(math.pi / 2)
+        self.assertTrue(planted)
+        self.assertNotEqual(planted, swung)
 
     def test_menu_draws(self) -> None:
         screen = pg.Surface((SCREEN_W, SCREEN_H))
