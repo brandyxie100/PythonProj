@@ -89,19 +89,20 @@ DUNGEON_TWO = (
     "###############",
 )
 
-# Open center arena so Boss 3 is reachable (not stuck in a wall).
+# Center used to be a sealed box, so Boss 3 sat behind walls.
+# North and south of that box are open so the deer can walk out.
 DUNGEON_THREE = (
     "#################",
     "#.......#.......#",
     "#.###...#...###.#",
     "#.#.............#",
-    "#.#...#######...#",
+    "#.#...#.....#...#",
     "#.....#.....#...#",
     "###...#.....#.###",
     "#.....#.....#...#",
     "#.....#.....#...#",
     "#.....#.....#...#",
-    "#....#########..#",
+    "#.....#.....#...#",
     "#...............#",
     "#.###.......###.#",
     "#...............#",
@@ -733,15 +734,7 @@ class DungeonGame:
                         if self.net_role != "host":
                             return
             elif 0.05 < distance < (7.0 if enemy.kind == "boss3" else 6.0 if enemy.boss else 5.0):
-                dx = (target_x - enemy.x) / distance
-                dy = (target_y - enemy.y) / distance
-                speed = self._chase_speed(enemy)
-                new_x = enemy.x + dx * speed * dt
-                new_y = enemy.y + dy * speed * dt
-                if not self.is_wall(new_x, enemy.y):
-                    enemy.x = new_x
-                if not self.is_wall(enemy.x, new_y):
-                    enemy.y = new_y
+                self._step_toward(enemy, target_x, target_y, self._chase_speed(enemy) * dt)
 
         self._collect_loot()
 
@@ -787,6 +780,43 @@ class DungeonGame:
             healer.heal_timer = BOSS6_HEAL_INTERVAL
             self.message = "The Healing Protector restores Boss 6!"
             self.message_timer = 1.0
+
+    def _step_toward(self, enemy: Enemy, target_x: float, target_y: float, step: float) -> None:
+        """Move toward a point, sliding along walls instead of sticking to them."""
+        if self.is_wall(enemy.x, enemy.y):
+            self._nudge_out_of_wall(enemy)
+        dx = target_x - enemy.x
+        dy = target_y - enemy.y
+        distance = math.hypot(dx, dy)
+        if distance < 0.05:
+            return
+        dx /= distance
+        dy /= distance
+        start = (enemy.x, enemy.y)
+        self._slide(enemy, dx * step, dy * step)
+        if (enemy.x, enemy.y) == start:
+            # Corner: try the other axis first, then a small sidestep.
+            self._slide(enemy, dy * step, -dx * step)
+        if (enemy.x, enemy.y) == start:
+            self._slide(enemy, -dy * step, dx * step)
+
+    def _slide(self, enemy: Enemy, dx: float, dy: float) -> None:
+        """Apply X and Y separately so a wall on one axis does not freeze the other."""
+        if dx and not self.is_wall(enemy.x + dx, enemy.y):
+            enemy.x += dx
+        if dy and not self.is_wall(enemy.x, enemy.y + dy):
+            enemy.y += dy
+
+    def _nudge_out_of_wall(self, enemy: Enemy) -> None:
+        """If an enemy is inside a wall, snap it to the nearest open floor."""
+        for radius in (1, 2, 3):
+            for oy in range(-radius, radius + 1):
+                for ox in range(-radius, radius + 1):
+                    x = int(enemy.x) + ox + 0.5
+                    y = int(enemy.y) + oy + 0.5
+                    if not self.is_wall(x, y):
+                        enemy.x, enemy.y = x, y
+                        return
 
     def _chase_target(self, enemy: Enemy) -> tuple[float, float]:
         """Solo chases the player. The host chases whoever is closest."""
@@ -1014,175 +1044,138 @@ class DungeonGame:
         self.won = bool(snap.get("won"))
 
 
-def _voxel_block(
-    screen: pg.Surface,
-    rect: pg.Rect,
-    fill: tuple[int, int, int],
-    rim: tuple[int, int, int] | None = None,
-) -> None:
-    """One Bloxd.io-style cube face: flat fill, dark edge, no round corners."""
-    pg.draw.rect(screen, fill, rect)
-    edge = rim if rim is not None else (
-        max(0, fill[0] - 35),
-        max(0, fill[1] - 35),
-        max(0, fill[2] - 35),
+def _shade(color: tuple[int, int, int], factor: float) -> tuple[int, int, int]:
+    """Lighten or darken one cube face."""
+    return tuple(max(0, min(255, int(channel * factor))) for channel in color)
+
+
+def _project_boss(cx: int, cy: int, unit: float, x: float, y: float, z: float) -> tuple[int, int]:
+    """Project a model point. +y is up, +z is toward the camera."""
+    return (
+        int(cx + (x - z * 0.55) * unit),
+        int(cy - (y + z * 0.42) * unit),
     )
-    pg.draw.rect(screen, edge, rect, max(1, min(3, max(1, rect.width // 14))))
+
+
+def _draw_cube(
+    screen: pg.Surface,
+    cx: int,
+    cy: int,
+    unit: float,
+    box: tuple[float, float, float, float, float, float, tuple[int, int, int]],
+) -> list[tuple[int, int]]:
+    """Draw one cube with a dark side, a light top, and a true-color front."""
+    x, y, z, width, height, depth, color = box
+
+    def corner(dx: float, dy: float, dz: float) -> tuple[int, int]:
+        return _project_boss(cx, cy, unit, x + dx, y + dy, z + dz)
+
+    side = [corner(width, 0, 0), corner(width, 0, depth), corner(width, height, depth), corner(width, height, 0)]
+    top = [corner(0, height, 0), corner(width, height, 0), corner(width, height, depth), corner(0, height, depth)]
+    front = [corner(0, 0, depth), corner(width, 0, depth), corner(width, height, depth), corner(0, height, depth)]
+    pg.draw.polygon(screen, _shade(color, 0.58), side)
+    pg.draw.polygon(screen, _shade(color, 1.22), top)
+    pg.draw.polygon(screen, color, front)
+    pg.draw.polygon(screen, _shade(color, 0.4), front, 1)
+    return side + top + front
+
+
+def _draw_boss_model(
+    screen: pg.Surface,
+    cx: int,
+    cy: int,
+    size: int,
+    parts: list[tuple[float, float, float, float, float, float, tuple[int, int, int]]],
+) -> pg.Rect:
+    """Render a Bloxd-style boss as stacked 3D cubes. Parts are back-to-front by z."""
+    unit = max(6.0, size / 8.0)
+    # Feet sit below the billboard center so the model fills the sprite.
+    anchor_y = cy + int(size * 0.38)
+    points: list[tuple[int, int]] = []
+    shadow = pg.Rect(cx - size // 3, anchor_y - size // 16, size * 2 // 3, size // 8)
+    pg.draw.ellipse(screen, (20, 16, 12), shadow)
+    for box in sorted(parts, key=lambda item: item[2]):
+        points.extend(_draw_cube(screen, cx, anchor_y, unit, box))
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return pg.Rect(min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
 
 
 def draw_boss_bear(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
-    """Bloxd.io Bear: huge light-brown body, dark top stripe, darker legs, red eyes."""
-    body_w = max(28, int(size * 0.72))
-    body_h = max(32, int(size * 0.82))
-    body = pg.Rect(cx - body_w // 2, cy - body_h // 2, body_w, body_h)
+    """3D Bloxd bear: light-brown cubes, dark legs, red-eye cubes."""
     light = (176, 126, 78)
     mid = (140, 92, 52)
     dark = (96, 60, 32)
-    stripe = (110, 70, 38)
-    # Ground shadow
-    pg.draw.ellipse(screen, (28, 16, 8), body.inflate(size // 6, size // 10).move(0, size // 9))
-    # Darker lower half (wiki: darker the lower down)
-    _voxel_block(screen, body, mid, dark)
-    lower = pg.Rect(body.x, body.centery, body_w, body_h // 2)
-    _voxel_block(screen, lower, dark, (60, 35, 18))
-    # Darker stripe along the top of the back
-    top_stripe = pg.Rect(body.x + body_w // 10, body.y, body_w * 4 // 5, max(6, body_h // 7))
-    _voxel_block(screen, top_stripe, stripe, dark)
-    # Upper light-brown chest / head plate
-    head = pg.Rect(body.x + body_w // 8, body.y + body_h // 9, body_w * 3 // 4, body_h // 3)
-    _voxel_block(screen, head, light, mid)
-    # Block ears
-    ear = max(7, size // 9)
-    left_ear = pg.Rect(body.x + ear // 3, body.y - ear // 3, ear, ear)
-    right_ear = pg.Rect(body.right - ear - ear // 3, body.y - ear // 3, ear, ear)
-    _voxel_block(screen, left_ear, mid, dark)
-    _voxel_block(screen, right_ear, mid, dark)
-    _voxel_block(screen, left_ear.inflate(-ear // 3, -ear // 3), light, mid)
-    _voxel_block(screen, right_ear.inflate(-ear // 3, -ear // 3), light, mid)
-    # Short snout
-    muzzle = pg.Rect(head.centerx - body_w // 7, head.centery, body_w // 3, body_h // 8)
-    _voxel_block(screen, muzzle, (198, 150, 100), mid)
-    pg.draw.rect(
+    eye = (220, 40, 40)
+    return _draw_boss_model(
         screen,
-        (40, 24, 14),
-        (muzzle.centerx - max(2, size // 30), muzzle.y + 2, max(4, size // 14), max(3, size // 22)),
+        cx,
+        cy,
+        size,
+        [
+            (-1.7, 0.0, -1.3, 0.7, 1.3, 0.7, dark),
+            (1.0, 0.0, -1.3, 0.7, 1.3, 0.7, dark),
+            (-1.7, 0.0, 0.5, 0.7, 1.3, 0.7, dark),
+            (1.0, 0.0, 0.5, 0.7, 1.3, 0.7, dark),
+            (-1.8, 1.1, -1.2, 3.6, 2.2, 2.6, mid),
+            (-1.3, 2.8, -0.4, 2.6, 1.8, 2.0, light),
+            (-1.6, 4.2, -0.2, 0.7, 0.7, 0.6, mid),
+            (0.9, 4.2, -0.2, 0.7, 0.7, 0.6, mid),
+            (-0.55, 3.0, 1.5, 1.1, 0.7, 0.7, (198, 150, 100)),
+            (-0.85, 3.6, 1.7, 0.45, 0.45, 0.35, eye),
+            (0.4, 3.6, 1.7, 0.45, 0.45, 0.35, eye),
+        ],
     )
-    # Red eyes (wiki)
-    eye = max(4, size // 16)
-    for eye_x in (head.x + head.width // 4, head.right - head.width // 4):
-        hole = pg.Rect(eye_x - eye // 2, head.y + head.height // 3, eye, eye)
-        pg.draw.rect(screen, (40, 10, 10), hole)
-        pg.draw.rect(screen, (220, 40, 40), hole.inflate(-eye // 3, -eye // 3))
-    return body.union(left_ear).union(right_ear)
 
 
 def draw_boss_ghost(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
-    """Bloxd-style spirit ghost: pale translucent voxels, hollow eyes, wavy hem."""
-    body_w = max(22, size // 2)
-    body_h = max(32, int(size * 0.8))
-    body = pg.Rect(cx - body_w // 2, cy - body_h // 2 - size // 18, body_w, body_h)
+    """3D ghost: a pale cube sheet with a glowing front and hollow eyes."""
     sheet = (220, 235, 255)
-    mid = (170, 195, 230)
-    rim = (110, 140, 180)
-    # Soft spirit glow
-    glow = pg.Surface((body_w + 24, body_h + 28), pg.SRCALPHA)
-    pg.draw.ellipse(glow, (150, 200, 255, 80), glow.get_rect())
-    screen.blit(glow, glow.get_rect(center=body.center))
-    # Semi-transparent sheet body
-    sheet_surf = pg.Surface((body_w, body_h), pg.SRCALPHA)
-    sheet_surf.fill((*sheet, 200))
-    screen.blit(sheet_surf, body.topleft)
-    pg.draw.rect(screen, rim, body, max(1, min(3, body_w // 14)))
-    # Head plate slightly brighter
-    head = pg.Rect(body.x + body_w // 8, body.y + body_h // 12, body_w * 3 // 4, body_h // 4)
-    _voxel_block(screen, head, sheet, rim)
-    # Hollow eyes + mouth
-    eye = max(5, size // 13)
-    for eye_x in (body.x + body_w // 3, body.right - body_w // 3):
-        hole = pg.Rect(eye_x - eye // 2, head.centery - eye // 2, eye, eye)
-        pg.draw.rect(screen, (25, 35, 55), hole)
-        pg.draw.rect(screen, (90, 220, 255), hole.inflate(-eye // 2, -eye // 2))
-    mouth = pg.Rect(body.centerx - eye, body.y + body_h * 2 // 5, eye * 2, max(3, eye // 2))
-    pg.draw.rect(screen, (30, 40, 60), mouth)
-    # Wavy hem flaps
-    wave = max(4, body_w // 5)
-    for index in range(5):
-        wx = body.x + index * wave
-        drop = wave // 2 if index % 2 else 0
-        flap = pg.Rect(wx, body.bottom - wave // 2, max(2, wave - 1), wave + drop)
-        fill = sheet if index % 2 == 0 else mid
-        flap_surf = pg.Surface(flap.size, pg.SRCALPHA)
-        flap_surf.fill((*fill, 190))
-        screen.blit(flap_surf, flap.topleft)
-        pg.draw.rect(screen, rim, flap, 1)
-    return body
+    hem = (170, 195, 230)
+    return _draw_boss_model(
+        screen,
+        cx,
+        cy,
+        size,
+        [
+            (-1.1, 0.0, -0.6, 0.7, 0.8, 0.8, hem),
+            (0.4, 0.0, -0.6, 0.7, 0.8, 0.8, hem),
+            (-0.35, 0.2, -0.4, 0.7, 0.55, 0.7, hem),
+            (-1.15, 0.6, -0.7, 2.3, 3.6, 1.6, sheet),
+            (-0.7, 2.4, 0.9, 0.45, 0.55, 0.25, (25, 35, 55)),
+            (0.25, 2.4, 0.9, 0.45, 0.55, 0.25, (25, 35, 55)),
+        ],
+    )
 
 
 def draw_boss_deer(screen: pg.Surface, cx: int, cy: int, size: int) -> pg.Rect:
-    """Bloxd.io Deer: beige body, dark-brown spots, darker legs, slim head + ears."""
-    body_w = max(20, int(size * 0.48))
-    body_h = max(28, int(size * 0.7))
-    body = pg.Rect(cx - body_w // 2, cy - body_h // 3, body_w, body_h)
+    """3D Bloxd deer: beige body cubes, dark spots, antler cubes."""
     beige = (214, 188, 140)
-    mid = (180, 148, 100)
     dark = (118, 82, 48)
     spot = (92, 62, 34)
-    cream = (236, 220, 185)
-    pg.draw.ellipse(screen, (32, 22, 12), body.inflate(size // 7, size // 12).move(0, size // 10))
-    _voxel_block(screen, body, beige, mid)
-    # Darker lower half
-    lower = pg.Rect(body.x, body.y + body_h * 2 // 5, body_w, body_h * 3 // 5)
-    _voxel_block(screen, lower, mid, dark)
-    # Dark-brown spots around the body (wiki)
-    spot_r = max(3, size // 22)
-    for ox, oy in (
-        (body_w // 5, body_h // 5),
-        (body_w * 3 // 5, body_h // 4),
-        (body_w // 3, body_h // 2),
-        (body_w * 2 // 3, body_h * 3 // 5),
-        (body_w // 4, body_h * 3 // 4),
-    ):
-        pg.draw.rect(screen, spot, (body.x + ox, body.y + oy, spot_r, spot_r))
-    # Neck + head
-    neck = pg.Rect(body.centerx - body_w // 8, body.y - body_h // 5, body_w // 4, body_h // 4)
-    _voxel_block(screen, neck, beige, mid)
-    head = pg.Rect(neck.centerx - body_w // 3, neck.y - body_h // 9, body_w * 2 // 3, body_h // 4)
-    _voxel_block(screen, head, (200, 168, 118), mid)
-    # Long snout
-    muzzle = pg.Rect(head.centerx - body_w // 10, head.centery - 1, body_w // 3, body_h // 9)
-    _voxel_block(screen, muzzle, cream, mid)
-    pg.draw.rect(
-        screen,
-        dark,
-        (muzzle.right - max(3, size // 20), muzzle.centery - 2, max(3, size // 18), max(3, size // 18)),
-    )
-    # Ears
-    ear = max(4, size // 16)
-    _voxel_block(screen, pg.Rect(head.x - ear // 2, head.y + ear // 4, ear, ear), mid, dark)
-    _voxel_block(screen, pg.Rect(head.right - ear // 2, head.y + ear // 4, ear, ear), mid, dark)
-    # Small branched antlers so the boss reads as a deer/stag silhouette
-    stem = max(3, size // 22)
     antler = (205, 185, 145)
-    for side in (-1, 1):
-        base_x = head.centerx + side * head.width // 4
-        trunk = pg.Rect(base_x - stem // 2, head.y - size // 6, stem, size // 6)
-        _voxel_block(screen, trunk, antler, dark)
-        branch = pg.Rect(
-            base_x - (size // 9 if side < 0 else 0),
-            head.y - size // 6,
-            size // 9,
-            stem,
-        )
-        _voxel_block(screen, branch, antler, dark)
-    # Dark eyes
-    eye = max(2, size // 22)
-    for eye_x in (head.x + head.width // 3, head.right - head.width // 3):
-        pg.draw.rect(screen, (25, 15, 10), (eye_x - eye // 2, head.y + head.height // 3, eye, eye))
-    # Cream belly
-    belly = pg.Rect(body.x + body_w // 3, body.y + body_h // 3, body_w // 3, body_h // 2)
-    _voxel_block(screen, belly, cream, mid)
-    antler_box = pg.Rect(cx - size // 3, cy - size // 2, size * 2 // 3, size // 4)
-    return body.union(head).union(antler_box)
+    return _draw_boss_model(
+        screen,
+        cx,
+        cy,
+        size,
+        [
+            (-1.15, 0.0, -0.8, 0.4, 1.6, 0.4, dark),
+            (0.7, 0.0, -0.8, 0.4, 1.6, 0.4, dark),
+            (-1.15, 0.0, 0.5, 0.4, 1.6, 0.4, dark),
+            (0.7, 0.0, 0.5, 0.4, 1.6, 0.4, dark),
+            (-1.3, 1.4, -1.0, 2.6, 1.5, 2.0, beige),
+            (-0.7, 1.8, 0.95, 0.4, 0.4, 0.2, spot),
+            (0.35, 2.2, 0.95, 0.4, 0.4, 0.2, spot),
+            (-0.35, 2.7, -0.2, 0.7, 1.1, 0.7, beige),
+            (-0.7, 3.5, -0.15, 1.4, 0.9, 1.3, (200, 168, 118)),
+            (0.15, 3.7, 1.05, 0.9, 0.4, 0.8, (236, 220, 185)),
+            (-0.85, 4.3, 0.1, 0.25, 0.9, 0.25, antler),
+            (0.6, 4.3, 0.1, 0.25, 0.9, 0.25, antler),
+            (-1.15, 4.9, 0.1, 0.4, 0.22, 0.22, antler),
+            (0.75, 4.9, 0.1, 0.4, 0.22, 0.22, antler),
+        ],
+    )
 
 
 def _draw_boss_chrome(

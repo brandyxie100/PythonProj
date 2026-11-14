@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import time
 import unittest
@@ -105,6 +106,43 @@ class DungeonGameTests(unittest.TestCase):
         for enemy in game.enemies:
             self.assertFalse(game.is_wall(enemy.x, enemy.y), msg=f"{enemy.name} in wall")
         self.assertFalse(game.is_wall(game.x, game.y))
+        self.assertTrue(self._floor_reaches(game, (game.x, game.y), (boss.x, boss.y)))
+
+    def test_boss3_walks_out_of_corners_without_entering_walls(self) -> None:
+        game = DungeonGame()
+        game.start_room("abyss")
+        boss = next(enemy for enemy in game.enemies if enemy.kind == "boss3")
+        # Park the deer in the old sealed pocket and the player north of it.
+        boss.x, boss.y = 8.5, 8.5
+        game.x, game.y = 8.5, 3.5
+        start = math.hypot(boss.x - game.x, boss.y - game.y)
+        for _ in range(180):
+            game.update(0.05, pg.key.get_pressed())
+            self.assertFalse(game.is_wall(boss.x, boss.y))
+        self.assertLess(math.hypot(boss.x - game.x, boss.y - game.y), start - 1.0)
+
+    def _floor_reaches(
+        self,
+        game: DungeonGame,
+        start: tuple[float, float],
+        goal: tuple[float, float],
+    ) -> bool:
+        """True when two open cells connect through floor (no wall crossing)."""
+        seen: set[tuple[int, int]] = set()
+        stack = [(int(start[0]), int(start[1]))]
+        target = (int(goal[0]), int(goal[1]))
+        while stack:
+            cell = stack.pop()
+            if cell in seen:
+                continue
+            seen.add(cell)
+            if cell == target:
+                return True
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (cell[0] + ox, cell[1] + oy)
+                if nxt not in seen and not game.is_wall(nxt[0] + 0.5, nxt[1] + 0.5):
+                    stack.append(nxt)
+        return False
 
     def test_level_six_boss_is_protected_by_two_arena_enemies(self) -> None:
         game = DungeonGame()
