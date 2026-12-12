@@ -19,19 +19,22 @@ python3 main.py
 | Enter / 1–6 | Start selected option |
 | Esc | Quit |
 
-Options: Full Campaign, six room maps (Crypt, Depths, Abyss/Boss 3, Sunlit
-Grove, Spiral, and Level 6: Guardian Arena), Create LAN room, and Join LAN room.
+Options: Full Campaign, 15 room maps (Crypt, Depths, Abyss/Boss 3, Sunlit
+Grove, Spiral, Level 6: Guardian Arena, and Bosses 7–15), Create LAN room, and
+Join LAN room. Scroll the menu with ↑ / ↓, Page Up / Page Down, or the mouse wheel to reach Bosses 7–15.
 
 ## In-game controls
 
 | Key | Action |
 |---|---|
-| W / S or Up / Down | Move forward / backward |
+| W / S | Move forward / backward |
 | A / D | Strafe |
-| Mouse | Look around |
-| 1-5 | Select a hotbar slot |
-| Left click / Space | Use the selected item |
+| Mouse | Look up, down, left, and right |
+| 1-7 | Select a hotbar slot |
+| Left click | Use the selected item |
+| Space | Jump |
 | Left / Right arrows | Turn |
+| Up / Down arrows | Look up / down |
 | R | Restart the current room |
 | Esc | Back to map menu |
 
@@ -40,16 +43,26 @@ respawn at the start of the current level after five seconds with full health.
 Your equipment and remaining potions are kept, but enemies in that level
 return.
 
-The hotbar starts with an infinite-use blade and three healing potions.
-Select the potion and use it to restore up to 40 health. The other three
-slots are empty.
+Collect one Golden Key, then select **Boss 2 Golden Vault** from the map menu.
+Opening it consumes the key and loads Warden's Depths as a vault arena with a
+3000-HP Vault Guardian, 80 contact damage, and two sentinels.
+
+The hotbar starts with an infinite-use blade, three healing potions, a Pistol,
+and a Rifle. Select either gun and left-click to fire hitscan shots; both guns
+have infinite ammunition. Press Space to jump. The Pistol deals 28 damage with a 7-cell
+range, while the faster Rifle deals 18 damage with a 12-cell range. Slot 6 is the
+Minecraft Mace, which deals 45 bonus damage in close range. Defeating Boss 15
+drops this mace. Armor appears in slot 7
+when equipped.
 
 The crypt enemies have been made tougher: zombies have 45 HP and deal 12
 damage, while boss 67 has 134 HP and deals 25 damage per hit.
 
-Defeated zombies drop a random Grave Axe or Bone Guard. Level 2 zombies drop
-stronger Shadow Greatswords (+30 damage) or Dreadplate (blocks 12 damage).
-Walk over a drop to equip it:
+Defeated zombies have a 50% chance to drop a Golden Key; keys are collected
+by walking over them and tracked in the player's inventory. Defeated zombies
+also drop a random Grave Axe or Bone Guard. Level 2 zombies drop stronger
+Shadow Greatswords (+30 damage) or Dreadplate (blocks 12 damage).
+Walk over equipment drops to equip it:
 weapons increase attack damage, while armor reduces incoming damage. Boss 67
 drops an Iron Sword. Equipped weapons change appearance and can be used from
 their weapon hotbar slot.
@@ -62,8 +75,13 @@ automatically replaces the Iron Sword with a stronger Gold Sword. Clear level
 The standalone Level 6: Guardian Arena features a 1500-HP boss, a healer, and
 an arena protector. The protectors shield the boss from your attacks, and the
 healer restores its health until both protectors are defeated. Boss 6
-teleports around the arena and can unleash a special attack that deals 50
-health points.
+stays in the arena but can teleport you to another safe spot and deal 50
+health points with its special attack.
+
+Bosses 7–15 are individual selectable encounters. Each has its own name and
+increasing health, attack damage, and movement speed, with two guards in its
+arena. Boss 15 is the fastest encounter; it periodically turns invisible and
+poisons the player for damage over time when it lands a hit.
 
 The first-person view is drawn with a small raycasting renderer; no 3D engine
 or external art is needed. The mouse is captured while the game runs.

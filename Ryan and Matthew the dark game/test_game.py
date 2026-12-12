@@ -16,12 +16,15 @@ from lan import (
     validate_room_code,
 )
 from main import (
+    BOSS_LEVEL_NAMES,
     BOSS3_HP,
     DUNGEON,
     BOSS_DAMAGE,
     BOSS_HP,
+    BOSS15_SPEED,
     BOSS_LOOT,
     CAMPAIGN_KEYS,
+    VAULT_BOSS_HP,
     DUNGEON_FIVE,
     DUNGEON_FOUR,
     DUNGEON_SEVEN,
@@ -33,9 +36,15 @@ from main import (
     DungeonGame,
     GOLD_SWORD_DAMAGE,
     GOLD_SWORD_LOOT,
+    GOLDEN_KEY_LOOT,
+    GOLDEN_KEY_IMAGE,
     HOTBAR_SIZE,
     LootDrop,
     MINIMAP_SIZE,
+    PISTOL_DAMAGE,
+    PISTOL_RANGE,
+    MACE_DAMAGE,
+    HAMMER_DAMAGE,
     POTION_HEAL,
     RESPAWN_DELAY,
     ROOM_MAPS,
@@ -56,6 +65,8 @@ from main import (
     draw_menu,
     draw_minimap,
     draw_world,
+    menu_entries,
+    _first_visible_menu_index,
 )
 
 
@@ -265,25 +276,27 @@ class DungeonGameTests(unittest.TestCase):
         self.assertEqual(boss.hp, boss.max_hp - 18)
         self.assertIn("restores Boss 6", game.message)
 
-    def test_level_six_boss_teleports_and_special_attack_deals_50(self) -> None:
+    def test_level_six_boss_teleports_player_and_special_attack_deals_50(self) -> None:
         game = DungeonGame()
         game.start_room("level-6")
         boss = next(enemy for enemy in game.enemies if enemy.kind == "boss6")
-        boss.teleport_timer = 0.01
-        boss.special_timer = 100
-        old_position = (boss.x, boss.y)
-
-        game.update(0.02, pg.key.get_pressed())
-
-        self.assertNotEqual((boss.x, boss.y), old_position)
-        self.assertFalse(game.is_wall(boss.x, boss.y))
-
-        boss.x, boss.y = game.x + 3, game.y
+        game.x, game.y = 6.5, 3.5
+        boss.x, boss.y = 7.5, 3.5
+        for enemy in game.enemies:
+            if enemy is not boss:
+                enemy.alive = False
         boss.special_timer = 0
         game.health = 100
+        starting_position = (game.x, game.y)
+        game.rng.choice = lambda options: options[0]  # type: ignore[method-assign]
+
         game.update(0.01, pg.key.get_pressed())
+
+        self.assertNotEqual((game.x, game.y), starting_position)
+        self.assertFalse(game.is_wall(game.x, game.y))
         self.assertEqual(game.health, 100 - 50)
-        self.assertIn("lose 50 health", game.message)
+        self.assertIn("teleports you", game.message)
+        self.assertIn("50 health", game.message)
 
     def test_level_six_arena_renders(self) -> None:
         game = DungeonGame()
@@ -295,6 +308,84 @@ class DungeonGameTests(unittest.TestCase):
         draw_world(screen, game, font, big_font)
 
         self.assertEqual(screen.get_size(), (SCREEN_W, SCREEN_H))
+
+    def test_boss_levels_seven_through_fifteen_have_progressively_stronger_bosses(self) -> None:
+        game = DungeonGame()
+        previous_hp = 0
+        previous_damage = 0
+        for level in range(7, 16):
+            room_key = f"boss-{level}"
+            game.start_room(room_key)
+            boss = next(enemy for enemy in game.living_enemies if enemy.boss)
+
+            self.assertEqual(boss.kind, f"boss{level}")
+            self.assertEqual(boss.name, f"Boss {level}: {BOSS_LEVEL_NAMES[level - 7]}")
+            self.assertGreater(boss.max_hp, previous_hp)
+            damage, _cooldown = game._contact_hit(boss)
+            self.assertGreater(damage, previous_damage)
+            self.assertFalse(game.is_wall(game.x, game.y))
+            for enemy in game.enemies:
+                self.assertFalse(game.is_wall(enemy.x, enemy.y), msg=f"{enemy.name} in wall")
+
+            previous_hp = boss.max_hp
+            previous_damage = damage
+
+    def test_boss_fifteen_is_super_fast_invisible_and_poisonous(self) -> None:
+        game = DungeonGame()
+        game.start_room("boss-15")
+        boss = next(enemy for enemy in game.living_enemies if enemy.kind == "boss15")
+
+        self.assertGreaterEqual(game._chase_speed(boss), BOSS15_SPEED)
+
+        boss.special_timer = 0.01
+        game.update(0.02, pg.key.get_pressed())
+        self.assertTrue(boss.invisible)
+
+        game.health = 100
+        game._apply_boss15_poison()
+        game.update(0.02, pg.key.get_pressed())
+        self.assertGreater(game.poison_timer, 0)
+        game.poison_tick_timer = 0.01
+        game.update(1.0, pg.key.get_pressed())
+        self.assertLess(game.health, 100)
+
+    def test_menu_entries_include_bosses_seven_through_fifteen(self) -> None:
+        keys = {key for key, _label in menu_entries()}
+        for level in range(7, 16):
+            self.assertIn(f"boss-{level}", keys)
+
+    def test_menu_scrolls_to_boss_fifteen(self) -> None:
+        screen = pg.Surface((SCREEN_W, SCREEN_H))
+        font = pg.font.SysFont("consolas", 17)
+        big_font = pg.font.SysFont("consolas", 44, bold=True)
+
+        entries = menu_entries()
+        selected = next(index for index, (key, _label) in enumerate(entries) if key == "boss-15")
+        draw_menu(screen, font, big_font, selected)
+
+        first_visible = _first_visible_menu_index(len(entries), selected)
+        row_y = 112 + (selected - first_visible) * 48
+        self.assertEqual(screen.get_at((130, row_y + 20))[:3], (50, 70, 50))
+
+    def test_golden_key_opens_vault_and_spawns_hard_boss(self) -> None:
+        vault = next(room for room in ROOM_MAPS if room.key == "vault")
+        self.assertIn("1 Golden Key", vault.blurb)
+        self.assertIn("Warden's Depths", vault.blurb)
+        game = DungeonGame()
+        self.assertFalse(game.open_vault())
+        self.assertEqual(game.room_key, "crypt")
+
+        game.golden_keys = 1
+        self.assertTrue(game.open_vault())
+        self.assertEqual(game.golden_keys, 0)
+        self.assertEqual(game.room_key, "depths")
+        self.assertTrue(game.vault_active)
+        boss = next(enemy for enemy in game.living_enemies if enemy.kind == "vault_guardian")
+        self.assertEqual(boss.max_hp, VAULT_BOSS_HP)
+        self.assertGreaterEqual(boss.max_hp, 3000)
+        self.assertFalse(game.is_wall(game.x, game.y))
+        for enemy in game.enemies:
+            self.assertFalse(game.is_wall(enemy.x, enemy.y))
 
     def test_sunlit_grove_is_bright_forest_theme(self) -> None:
         game = DungeonGame()
@@ -391,16 +482,46 @@ class DungeonGameTests(unittest.TestCase):
         self.assertFalse(zombie.alive)
         self.assertEqual(len(game.loot_drops), 1)
         drop = game.loot_drops[0]
-        self.assertIn(drop.loot.kind, ("weapon", "armor"))
+        self.assertIn(drop.loot.kind, ("weapon", "armor", "key"))
         drop.x, drop.y = game.x, game.y
         game._collect_loot()
         self.assertEqual(game.loot_drops, [])
         if drop.loot.kind == "weapon":
             self.assertEqual(game.weapon_name, drop.loot.name)
             self.assertEqual(game.weapon_bonus, drop.loot.value)
-        else:
+        elif drop.loot.kind == "armor":
             self.assertEqual(game.armor_name, drop.loot.name)
             self.assertEqual(game.armor_value, drop.loot.value)
+        else:
+            self.assertEqual(game.golden_keys, 1)
+
+    def test_golden_key_has_loadable_png_asset(self) -> None:
+        self.assertTrue(GOLDEN_KEY_IMAGE.is_file())
+        image = pg.image.load(str(GOLDEN_KEY_IMAGE))
+        self.assertGreater(image.get_width(), 0)
+        self.assertGreater(image.get_height(), 0)
+
+    def test_zombie_has_fifty_percent_golden_key_drop_chance(self) -> None:
+        game = DungeonGame()
+        zombie = next(enemy for enemy in game.enemies if not enemy.boss)
+
+        game.rng.random = lambda: 0.49
+        game._drop_loot(zombie)
+        self.assertEqual(game.loot_drops[-1].loot, GOLDEN_KEY_LOOT)
+
+        game.loot_drops.clear()
+        game.rng.random = lambda: 0.50
+        game.rng.choice = lambda options: options[0]
+        game._drop_loot(zombie)
+        self.assertNotEqual(game.loot_drops[-1].loot, GOLDEN_KEY_LOOT)
+
+        game.loot_drops.clear()
+        game.rng.random = lambda: 0.49
+        game._drop_loot(zombie)
+        game.loot_drops[-1].x = game.x
+        game.loot_drops[-1].y = game.y
+        game._collect_loot()
+        self.assertEqual(game.golden_keys, 1)
 
     def test_armor_reduces_zombie_damage_and_boss_has_guaranteed_weapon_drop(self) -> None:
         game = DungeonGame()
@@ -611,6 +732,7 @@ class DungeonGameTests(unittest.TestCase):
         game = DungeonGame()
         game._load_stage(1)
         zombie = next(enemy for enemy in game.enemies if not enemy.boss)
+        game.rng.random = lambda: 0.99
 
         for _ in range(20):
             game._drop_loot(zombie)
@@ -665,6 +787,58 @@ class DungeonGameTests(unittest.TestCase):
         draw_world(screen, game, font, big_font)
         self.assertEqual(screen.get_size(), (SCREEN_W, SCREEN_H))
 
+    def test_pistol_and_rifle_guns_can_hit_enemies(self) -> None:
+        game = DungeonGame()
+        zombie = next(enemy for enemy in game.living_enemies if enemy.kind == "zombie")
+        zombie.x, zombie.y = game.x + 2.0, game.y
+
+        game.select_slot(3)
+        self.assertTrue(game.use_selected_item())
+        self.assertLess(zombie.hp, ZOMBIE_HP)
+
+        zombie.hp = ZOMBIE_HP
+        zombie.alive = True
+        game.attack_timer = 0
+        game.select_slot(4)
+        self.assertTrue(game.use_selected_item())
+        self.assertLess(zombie.hp, ZOMBIE_HP)
+
+    def test_jump_moves_view_and_lands_again(self) -> None:
+        game = DungeonGame()
+        self.assertEqual(game.jump_height, 0)
+        self.assertTrue(game.jump())
+        self.assertFalse(game.jump())
+        game.update(0.1, pg.key.get_pressed())
+        self.assertGreater(game.jump_height, 0)
+
+        starting_pitch = game.pitch
+        game.pitch = max(-1.1, min(1.1, starting_pitch - 0.5))
+        self.assertLess(game.pitch, starting_pitch + 1.1)
+
+        for _ in range(20):
+            game.update(0.05, pg.key.get_pressed())
+        self.assertEqual(game.jump_height, 0)
+        self.assertEqual(game.jump_velocity, 0)
+
+    def test_bloxd_zombies_have_blocky_names_and_mace_is_heavy(self) -> None:
+        game = DungeonGame()
+        game.start_room("crypt")
+        zombies = [enemy for enemy in game.living_enemies if not enemy.boss]
+        self.assertGreaterEqual(len(zombies), 1)
+        self.assertTrue(all("Zombie" in enemy.name for enemy in zombies))
+
+        self.assertGreaterEqual(HAMMER_DAMAGE, 45)
+
+    def test_minecraft_mace_deals_heavy_melee_damage(self) -> None:
+        game = DungeonGame()
+        zombie = next(enemy for enemy in game.living_enemies if enemy.kind == "zombie")
+        zombie.x, zombie.y = game.x + 1.0, game.y
+
+        game.select_slot(5)
+        self.assertTrue(game.use_selected_item())
+        self.assertLessEqual(zombie.hp, ZOMBIE_HP - 60)
+        self.assertGreaterEqual(MACE_DAMAGE, 45)
+
     def test_hotbar_slots_select_and_healing_potion_works(self) -> None:
         game = DungeonGame()
         game.select_slot(1)
@@ -674,7 +848,7 @@ class DungeonGameTests(unittest.TestCase):
         self.assertTrue(game.use_selected_item())
         self.assertEqual(game.health, min(100, 55 + POTION_HEAL))
         self.assertEqual(game.health_potions, starting_potions - 1)
-        self.assertEqual(HOTBAR_SIZE, 5)
+        self.assertEqual(HOTBAR_SIZE, 7)
 
     def test_potion_is_not_consumed_at_full_health_or_when_empty(self) -> None:
         game = DungeonGame()

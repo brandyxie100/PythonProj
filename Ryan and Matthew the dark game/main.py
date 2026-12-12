@@ -6,6 +6,7 @@ import math
 import random
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import pygame as pg
 
@@ -21,7 +22,18 @@ RAY_WIDTH = SCREEN_W // RAY_COUNT
 PLAYER_SPEED = 3.2
 MOUSE_SENSITIVITY = 0.003
 ATTACK_COOLDOWN = 0.35
-HOTBAR_SIZE = 5
+JUMP_VELOCITY = 5.8
+GRAVITY = 16.0
+HOTBAR_SIZE = 7
+MACE_DAMAGE = 45
+STICK_DAMAGE = MACE_DAMAGE
+HAMMER_DAMAGE = MACE_DAMAGE
+PISTOL_DAMAGE = 28
+PISTOL_RANGE = 7.0
+PISTOL_COOLDOWN = 0.42
+RIFLE_DAMAGE = 18
+RIFLE_RANGE = 12.0
+RIFLE_COOLDOWN = 0.16
 POTION_HEAL = 40
 ZOMBIE_HP = 45
 BOSS_HP = 134
@@ -30,8 +42,12 @@ BOSS3_HP = 1000
 GOLD_SWORD_DAMAGE = 24
 DIAMOND_SWORD_DAMAGE = 18
 DIAMOND_SWORD_CHANCE = 0.10
+<<<<<<< Updated upstream
 SHARK_67_CHANCE = 0.9999999999
 SHARK_67_DAMAGE = 67
+=======
+GOLDEN_KEY_CHANCE = 0.50
+>>>>>>> Stashed changes
 VOID_BLADE_DAMAGE = 40
 ZOMBIE_DAMAGE = 12
 BOSS_DAMAGE = 25
@@ -42,6 +58,7 @@ BOSS_ATTACK_INTERVAL = 0.75
 ZOMBIE_SPEED = 0.55
 BOSS_SPEED = 0.75
 BOSS3_SPEED = 0.85
+<<<<<<< Updated upstream
 BOSS7_HP = 700
 BOSS7_DAMAGE = 18
 BOSS7_SPEED = 0.62
@@ -67,18 +84,29 @@ LAVA_DAMAGE = 18
 SPIKE_INTERVAL = 0.55
 LAVA_INTERVAL = 0.40
 BOSS6_TELEPORT_INTERVAL = 4.0
+=======
+BOSS15_SPEED = 2.2
+BOSS15_INVISIBILITY_INTERVAL = 4.0
+BOSS15_POISON_DURATION = 6.0
+BOSS15_POISON_TICK = 1.0
+BOSS15_POISON_DAMAGE = 5
+VAULT_BOSS_HP = 3000
+VAULT_BOSS_DAMAGE = 80
+VAULT_BOSS_SPEED = 1.35
+>>>>>>> Stashed changes
 BOSS6_SPECIAL_INTERVAL = 7.0
 BOSS6_HEAL_INTERVAL = 1.0
+BOSS6_PLAYER_TELEPORT_POSITIONS = (
+    (7.5, 3.5),
+    (10.5, 3.5),
+    (5.5, 11.5),
+    (7.5, 12.5),
+    (10.5, 13.5),
+)
 LOOT_PICKUP_DISTANCE = 0.55
 RESPAWN_DELAY = 5.0
 MINIMAP_SIZE = 148
 MINIMAP_MARGIN = 12
-BOSS6_TELEPORT_POSITIONS = (
-    (7.5, 3.5),
-    (10.5, 3.5),
-    (11.5, 11.5),
-    (10.5, 13.5),
-)
 
 DUNGEON = (
     "###############",
@@ -137,6 +165,7 @@ DUNGEON_THREE = (
 
 DUNGEON_SIX = DUNGEON_THREE
 
+<<<<<<< Updated upstream
 # Open pit, not a maze. ^ spikes, ~ lava. Both are floor, not walls.
 DUNGEON_SEVEN = (
     "#################",
@@ -153,6 +182,23 @@ DUNGEON_SEVEN = (
     "#...............#",
     "#...............#",
     "#...............#",
+=======
+DUNGEON_VAULT = (
+    "#################",
+    "#...............#",
+    "#.###.#####.###.#",
+    "#...#.......#...#",
+    "###.#.###.#.###.#",
+    "#...#.#...#.#...#",
+    "#.###.#.#.#.###.#",
+    "#.....#...#.....#",
+    "#.###########.#.#",
+    "#.............#.#",
+    "#.#########.###.#",
+    "#.#.......#.....#",
+    "#.#.###.#.###.#.#",
+    "#.....#.........#",
+>>>>>>> Stashed changes
     "#################",
 )
 
@@ -225,11 +271,14 @@ class Enemy:
     alive: bool = True
     attack_timer: float = 0.0
     wander_angle: float = 0.0
-    teleport_timer: float = BOSS6_TELEPORT_INTERVAL
     special_timer: float = BOSS6_SPECIAL_INTERVAL
     heal_timer: float = BOSS6_HEAL_INTERVAL
+<<<<<<< Updated upstream
     tier: int = 0
     walk_phase: float = 0.0
+=======
+    invisible: bool = False
+>>>>>>> Stashed changes
 
 
 @dataclass(frozen=True)
@@ -260,8 +309,42 @@ DIAMOND_SWORD_LOOT = Loot(
     "Diamond Sword", "weapon", DIAMOND_SWORD_DAMAGE, (120, 220, 255)
 )
 GOLD_SWORD_LOOT = Loot("Gold Sword", "weapon", GOLD_SWORD_DAMAGE, (255, 209, 79))
+GOLDEN_KEY_LOOT = Loot("Golden Key", "key", 1, (255, 215, 79))
+GOLDEN_KEY_IMAGE = Path(__file__).resolve().parent / "assets" / "golden_key.png"
+_VOID_LOADED_IMAGES: dict[Path, pg.Surface] = {}
+
 VOID_BLADE_LOOT = Loot("Void Blade", "weapon", VOID_BLADE_DAMAGE, (180, 120, 255))
+<<<<<<< Updated upstream
 SHARK_67_LOOT = Loot("67 Shark", "weapon", SHARK_67_DAMAGE, (64, 196, 188))
+=======
+MINECRAFT_MACE_LOOT = Loot("Minecraft Mace", "weapon", MACE_DAMAGE, (160, 150, 135))
+BOSS_LEVEL_NAMES: tuple[str, ...] = (
+    "Bone Colossus",
+    "Ember Titan",
+    "Frost Queen",
+    "Storm Hydra",
+    "Plague King",
+    "Void Reaper",
+    "Dread Dragon",
+    "Soul Eater",
+    "Nightmare Lord",
+)
+BOSS_LEVEL_KINDS = frozenset(f"boss{level}" for level in range(7, 16))
+
+
+def _load_golden_key_image() -> pg.Surface | None:
+    """Load the Golden Key PNG once, with a graceful fallback if it is absent."""
+    if GOLDEN_KEY_IMAGE in _VOID_LOADED_IMAGES:
+        return _VOID_LOADED_IMAGES[GOLDEN_KEY_IMAGE]
+    if not GOLDEN_KEY_IMAGE.is_file():
+        return None
+    try:
+        image = pg.image.load(str(GOLDEN_KEY_IMAGE)).convert_alpha()
+    except pg.error:
+        return None
+    _VOID_LOADED_IMAGES[GOLDEN_KEY_IMAGE] = image
+    return image
+>>>>>>> Stashed changes
 
 
 def _loot_by_name() -> dict[str, Loot]:
@@ -270,6 +353,7 @@ def _loot_by_name() -> dict[str, Loot]:
         BOSS_LOOT,
         DIAMOND_SWORD_LOOT,
         GOLD_SWORD_LOOT,
+        GOLDEN_KEY_LOOT,
         VOID_BLADE_LOOT,
         SHARK_67_LOOT,
         *ZOMBIE_LOOT,
@@ -312,17 +396,42 @@ ROOM_MAPS: tuple[RoomMap, ...] = (
     RoomMap(
         "level-6",
         "Level 6: Guardian Arena",
-        "Defeat two protectors; Boss 6 teleports and strikes for 50",
+        "Defeat two protectors; Boss 6 teleports you and strikes for 50",
         DUNGEON_SIX,
         (1.5, 1.5),
     ),
     RoomMap(
+<<<<<<< Updated upstream
         "level-7",
         "Level 7: Pit Arena",
         "Bosses 7–15 in one pit. Feet walk. Boss 7 is the weak opener.",
         DUNGEON_SEVEN,
         (2.5, 2.5),
     ),
+=======
+        "vault",
+        "Boss 2 Golden Vault",
+        "In Warden's Depths — requires 1 Golden Key and 3000-HP Vault Guardian",
+        DUNGEON_TWO,
+        (2.5, 1.5),
+    ),
+)
+BOSS_ROOM_LAYOUTS: tuple[tuple[tuple[str, ...], tuple[float, float], str], ...] = (
+    (DUNGEON, (2.5, 2.5), "dungeon"),
+    (DUNGEON_TWO, (2.5, 1.5), "dungeon"),
+    (DUNGEON_THREE, (1.5, 1.5), "dungeon"),
+    (DUNGEON_FOUR, (1.5, 1.5), "forest"),
+    (DUNGEON_FIVE, (1.5, 1.5), "dungeon"),
+)
+ROOM_MAPS = ROOM_MAPS + tuple(
+    RoomMap(
+        f"boss-{level}",
+        f"Level {level}: {BOSS_LEVEL_NAMES[level - 7]}",
+        f"Boss {level}: {BOSS_LEVEL_NAMES[level - 7]}",
+        *BOSS_ROOM_LAYOUTS[(level - 7) % len(BOSS_ROOM_LAYOUTS)],
+    )
+    for level in range(7, 16)
+>>>>>>> Stashed changes
 )
 
 # Full campaign order (Boss 3 is the finale).
@@ -358,6 +467,8 @@ class DungeonGame:
         self._grant_seq = 0
         self._grant_buffer: list[dict] = []
         self._seen_grants: set[int] = set()
+        self.golden_keys = 0
+        self.vault_active = False
         self._hurt_cooldown = 0.0
         self._trap_timer = 0.0
         self._applied_room: str | None = None
@@ -376,6 +487,13 @@ class DungeonGame:
         self.loot_drops: list[LootDrop] = []
         self.attack_timer = 0.0
         self.attack_flash = 0.0
+<<<<<<< Updated upstream
+=======
+        self.selected_slot = 0
+        self.health_potions = 3
+        self.pistol_ammo = 12
+        self.rifle_ammo = 30
+>>>>>>> Stashed changes
         self.stage_index = 0
         self.respawn_timer = 0.0
         self.won = False
@@ -386,7 +504,15 @@ class DungeonGame:
         self._grant_buffer = []
         self._applied_room = None
         self._hurt_cooldown = 0.0
+<<<<<<< Updated upstream
         self._trap_timer = 0.0
+=======
+        self.poison_timer = 0.0
+        self.poison_tick_timer = 0.0
+        self.pitch = 0.0
+        self.jump_height = 0.0
+        self.jump_velocity = 0.0
+>>>>>>> Stashed changes
         if self.campaign_mode:
             self._load_room(CAMPAIGN_KEYS[0])
         else:
@@ -396,15 +522,36 @@ class DungeonGame:
         """Begin the 3-stage campaign ending with Boss 3."""
         self.campaign_mode = True
         self.room_key = CAMPAIGN_KEYS[0]
+        self.vault_active = False
         self.reset()
 
-    def start_room(self, room_key: str) -> None:
-        """Play a single selected map."""
+    def start_room(self, room_key: str) -> bool:
+        """Play a single selected map. Opening the vault consumes one Golden Key."""
         if room_key not in ROOM_BY_KEY:
             raise KeyError(room_key)
+        if room_key == "vault":
+            return self.open_vault()
         self.campaign_mode = False
+        self.vault_active = False
         self.room_key = room_key
         self.reset()
+        return True
+
+    def open_vault(self) -> bool:
+        """Unlock and enter the Golden Vault, consuming exactly one key."""
+        if self.golden_keys < 1:
+            self.message = "The Golden Vault is locked. Find a Golden Key."
+            self.message_timer = 2.5
+            return False
+        self.golden_keys -= 1
+        self.campaign_mode = False
+        self.vault_active = True
+        self.room_key = "depths"
+        self.reset()
+        self.golden_keys = max(0, self.golden_keys)
+        self.message = "Golden Vault unlocked! Defeat the Vault Guardian."
+        self.message_timer = 3.0
+        return True
 
     @property
     def living_enemies(self) -> list[Enemy]:
@@ -431,18 +578,98 @@ class DungeonGame:
         self.angle = 0.0
         self.attack_timer = 0.0
         self.attack_flash = 0.0
+        self.pitch = 0.0
+        self.jump_height = 0.0
+        self.jump_velocity = 0.0
         self.loot_drops.clear()
+        self.poison_timer = 0.0
+        self.poison_tick_timer = 0.0
         self.enemies = self._enemies_for_room(room_key)
         self.message = f"{room.name} — {room.blurb}"
         self.message_timer = 4.0
 
     def _enemies_for_room(self, room_key: str) -> list[Enemy]:
+        if room_key.startswith("boss-"):
+            level = int(room_key.removeprefix("boss-"))
+            room = ROOM_BY_KEY[room_key]
+            start = (int(room.spawn[0]), int(room.spawn[1]))
+            queue = [start]
+            reachable = {start}
+            for cell_x, cell_y in queue:
+                for next_cell in (
+                    (cell_x + 1, cell_y),
+                    (cell_x - 1, cell_y),
+                    (cell_x, cell_y + 1),
+                    (cell_x, cell_y - 1),
+                ):
+                    next_x, next_y = next_cell
+                    if (
+                        next_cell not in reachable
+                        and 0 <= next_y < len(room.dungeon)
+                        and 0 <= next_x < len(room.dungeon[next_y])
+                        and room.dungeon[next_y][next_x] == "."
+                    ):
+                        reachable.add(next_cell)
+                        queue.append(next_cell)
+            spawn_candidates = sorted(
+                (
+                    (cell_x + 0.5, cell_y + 0.5)
+                    for cell_x, cell_y in reachable
+                    if math.hypot(cell_x + 0.5 - room.spawn[0], cell_y + 0.5 - room.spawn[1]) >= 3.0
+                ),
+                key=lambda point: math.hypot(
+                    point[0] - room.spawn[0], point[1] - room.spawn[1]
+                ),
+                reverse=True,
+            )
+            if len(spawn_candidates) < 3:
+                raise ValueError(f"Not enough reachable enemy positions for {room.name}")
+            boss_hp = 1500 + (level - 6) * 250
+            boss_name = BOSS_LEVEL_NAMES[level - 7]
+            return [
+                Enemy(
+                    *spawn_candidates[0],
+                    f"Boss {level}: {boss_name}",
+                    boss_hp,
+                    boss_hp,
+                    boss=True,
+                    kind=f"boss{level}",
+                    special_timer=(
+                        BOSS15_INVISIBILITY_INTERVAL if level == 15
+                        else BOSS6_SPECIAL_INTERVAL
+                    ),
+                ),
+                *(
+                    Enemy(
+                        *position,
+                        f"Level {level} Guard",
+                        100 + (level - 7) * 15,
+                        100 + (level - 7) * 15,
+                        wander_angle=index * 2.1,
+                    )
+                    for index, position in enumerate(spawn_candidates[1:3])
+                ),
+            ]
         if room_key == "crypt":
             return [
                 Enemy(9.5, 2.5, "Crypt Zombie", ZOMBIE_HP, ZOMBIE_HP, wander_angle=2.1),
                 Enemy(11.5, 7.5, "Crypt Zombie", ZOMBIE_HP, ZOMBIE_HP, wander_angle=4.4),
                 Enemy(3.5, 11.5, "Crypt Zombie", ZOMBIE_HP, ZOMBIE_HP, wander_angle=0.8),
                 Enemy(10.5, 11.5, "67", BOSS_HP, BOSS_HP, boss=True, kind="boss67"),
+            ]
+        if room_key == "depths" and self.vault_active:
+            return [
+                Enemy(
+                    13.5,
+                    1.5,
+                    "Vault Guardian",
+                    VAULT_BOSS_HP,
+                    VAULT_BOSS_HP,
+                    boss=True,
+                    kind="vault_guardian",
+                ),
+                Enemy(3.5, 3.5, "Vault Sentinel", 240, 240, wander_angle=1.1),
+                Enemy(13.5, 11.5, "Vault Sentinel", 240, 240, wander_angle=3.8),
             ]
         if room_key == "depths":
             return [
@@ -471,7 +698,6 @@ class DungeonGame:
                     1500,
                     boss=True,
                     kind="boss6",
-                    teleport_timer=BOSS6_TELEPORT_INTERVAL,
                     special_timer=BOSS6_SPECIAL_INTERVAL,
                 ),
                 Enemy(
@@ -605,6 +831,102 @@ class DungeonGame:
             return SHARK_67_DAMAGE
         return self.weapon_bonus
 
+    def shoot_gun(self, gun: str) -> bool:
+        """Fire a hitscan pistol or rifle at the closest enemy in the aiming cone."""
+        if self.attack_timer > 0 or self.won or self.health <= 0:
+            return False
+        if gun == "Pistol":
+            damage = PISTOL_DAMAGE
+            shot_range = PISTOL_RANGE
+            cooldown = PISTOL_COOLDOWN
+            cone = 0.16
+        else:
+            damage = RIFLE_DAMAGE
+            shot_range = RIFLE_RANGE
+            cooldown = RIFLE_COOLDOWN
+            cone = 0.10
+        self.attack_timer = cooldown
+        self.attack_flash = 0.12
+
+        if self.net_role == "client":
+            self.pending_attack = True
+            self.message = f"You fire the {gun.lower()}."
+            self.message_timer = 0.35
+            return True
+
+        candidates: list[tuple[float, Enemy]] = []
+        for enemy in self.living_enemies:
+            if enemy.kind == "boss15" and enemy.invisible:
+                continue
+            dx = enemy.x - self.x
+            dy = enemy.y - self.y
+            distance = math.hypot(dx, dy)
+            if distance > shot_range:
+                continue
+            facing_error = abs((math.atan2(dy, dx) - self.angle + math.pi) % (2 * math.pi) - math.pi)
+            if facing_error > cone:
+                continue
+            if not self._shot_has_line_of_sight(self.x, self.y, enemy.x, enemy.y):
+                continue
+            candidates.append((distance, enemy))
+
+        if not candidates:
+            self.message = f"{gun} shots the dark."
+            self.message_timer = 0.45
+            return False
+
+        _distance, enemy = min(candidates, key=lambda item: item[0])
+        if enemy.kind == "boss6" and any(
+            protector.alive and protector.kind in ("boss6_healer", "boss6_guardian")
+            for protector in self.enemies
+        ):
+            self.message = "Boss 6 is shielded! Defeat both protectors first."
+            self.message_timer = 1.2
+            return True
+
+        enemy.hp -= damage
+        if enemy.hp <= 0:
+            enemy.alive = False
+            self.kills += 1
+            self._drop_loot(enemy)
+            self.message = f"{enemy.name} defeated!"
+        else:
+            self.message = f"{enemy.name}: {enemy.hp} HP"
+        self.message_timer = 1.0
+        return True
+
+    def _shot_has_line_of_sight(self, x1: float, y1: float, x2: float, y2: float) -> bool:
+        distance = math.hypot(x2 - x1, y2 - y1)
+        if distance == 0:
+            return True
+        steps = max(1, int(distance / 0.15))
+        for step in range(1, steps):
+            fraction = step / steps
+            x = x1 + (x2 - x1) * fraction
+            y = y1 + (y2 - y1) * fraction
+            if self.is_wall(x, y):
+                return False
+        return True
+
+    def attack_mace(self) -> bool:
+        """Swing the Minecraft mace for heavy close-range damage."""
+        if self.attack_timer > 0 or self.won or self.health <= 0:
+            return False
+        self.attack_timer = 0.48
+        self.attack_flash = 0.18
+        if self.net_role == "client":
+            self.pending_attack = True
+            self.message = "You swing the Minecraft Mace."
+            self.message_timer = 0.35
+            return True
+        return self.resolve_strike(
+            self.x,
+            self.y,
+            self.angle,
+            0,
+            extra_damage=MACE_DAMAGE,
+        )
+
     def resolve_strike(
         self,
         origin_x: float,
@@ -613,6 +935,7 @@ class DungeonGame:
         weapon_bonus: int,
         *,
         striker_id: str = "",
+        extra_damage: int = 0,
     ) -> bool:
         """Apply one melee hit from a world position. Solo and host only."""
         hit_any = False
@@ -632,7 +955,7 @@ class DungeonGame:
                     self.message_timer = 1.2
                     continue
                 base_damage = 10 if enemy.boss else 15
-                enemy.hp -= base_damage + weapon_bonus
+                enemy.hp -= base_damage + weapon_bonus + extra_damage
                 hit_any = True
                 if enemy.hp <= 0:
                     enemy.alive = False
@@ -716,14 +1039,19 @@ class DungeonGame:
                 if self.rng.random() < DIAMOND_SWORD_CHANCE
                 else BOSS_LOOT
             )
+        elif enemy.kind == "boss15":
+            loot = MINECRAFT_MACE_LOOT
         elif enemy.boss:
             loot = BOSS_LOOT
         else:
-            if self.room_key in ("depths", "abyss", "spiral"):
-                loot_table = DEPTH_ZOMBIE_LOOT
+            if self.rng.random() < GOLDEN_KEY_CHANCE:
+                loot = GOLDEN_KEY_LOOT
             else:
-                loot_table = ZOMBIE_LOOT
-            loot = self.rng.choice(loot_table)
+                if self.room_key in ("depths", "abyss", "spiral"):
+                    loot_table = DEPTH_ZOMBIE_LOOT
+                else:
+                    loot_table = ZOMBIE_LOOT
+                loot = self.rng.choice(loot_table)
         self.loot_drops.append(LootDrop(enemy.x, enemy.y, loot))
 
     def _keep_shark(self) -> None:
@@ -751,6 +1079,9 @@ class DungeonGame:
                 self.message = f"Equipped {loot.name}: blocks {loot.value} damage."
             else:
                 self.message = f"Found {loot.name}, but your armor is stronger."
+        elif loot.kind == "key":
+            self.golden_keys += loot.value
+            self.message = f"Picked up {loot.name}. Golden Keys: {self.golden_keys}."
         self.message_timer = 1.8
 
     def _collect_loot(self) -> None:
@@ -789,8 +1120,17 @@ class DungeonGame:
             return self.attack()
         if self.selected_slot == 2 and self.weapon_bonus > 0:
             return self.attack()
+<<<<<<< Updated upstream
         if self.selected_slot == 4 and self.shark_kept:
             return self.attack()
+=======
+        if self.selected_slot == 3:
+            return self.shoot_gun("Pistol")
+        if self.selected_slot == 4:
+            return self.shoot_gun("Rifle")
+        if self.selected_slot == 5:
+            return self.attack_mace()
+>>>>>>> Stashed changes
         if self.selected_slot == 1:
             if self.health_potions <= 0:
                 self.message = "Your health-potion slot is empty."
@@ -809,6 +1149,12 @@ class DungeonGame:
         self.message_timer = 0.8
         return False
 
+    def jump(self) -> bool:
+        if self.won or self.health <= 0 or self.jump_velocity > 0 or self.jump_height > 0:
+            return False
+        self.jump_velocity = JUMP_VELOCITY
+        return True
+
     def update(self, dt: float, keys: pg.key.ScancodeWrapper) -> None:
         if self.won:
             return
@@ -823,13 +1169,24 @@ class DungeonGame:
             self.attack_timer = max(0.0, self.attack_timer - dt)
             self.attack_flash = max(0.0, self.attack_flash - dt)
             self.message_timer = max(0.0, self.message_timer - dt)
+            self._update_poison(dt)
 
-            forward = float(keys[pg.K_w] or keys[pg.K_UP]) - float(keys[pg.K_s] or keys[pg.K_DOWN])
+            if self.jump_velocity != 0 or self.jump_height > 0:
+                self.jump_height = max(0.0, self.jump_height + self.jump_velocity * dt)
+                self.jump_velocity -= GRAVITY * dt
+                if self.jump_height == 0:
+                    self.jump_velocity = 0.0
+
+            forward = float(keys[pg.K_w]) - float(keys[pg.K_s])
             sideways = float(keys[pg.K_d]) - float(keys[pg.K_a])
             if keys[pg.K_LEFT]:
                 self.angle -= 1.8 * dt
             if keys[pg.K_RIGHT]:
                 self.angle += 1.8 * dt
+            if keys[pg.K_UP]:
+                self.pitch = max(-1.1, min(1.1, self.pitch + 1.0 * dt))
+            if keys[pg.K_DOWN]:
+                self.pitch = max(-1.1, min(1.1, self.pitch - 1.0 * dt))
             if forward or sideways:
                 length = math.hypot(forward, sideways)
                 self.move(forward / length, sideways / length, dt)
@@ -846,10 +1203,15 @@ class DungeonGame:
                 self._update_boss6(enemy, dt)
                 if self.health <= 0 and self.net_role != "host":
                     return
+<<<<<<< Updated upstream
             elif enemy.kind == "boss7":
                 self._update_boss7(enemy, dt)
                 if self.health <= 0 and self.net_role != "host":
                     return
+=======
+            elif enemy.kind == "boss15":
+                self._update_boss15(enemy, dt)
+>>>>>>> Stashed changes
             elif enemy.kind == "boss6_healer":
                 self._update_boss6_healer(enemy, dt)
             target_x, target_y = self._chase_target(enemy)
@@ -861,6 +1223,8 @@ class DungeonGame:
                     incoming_damage, cooldown = self._contact_hit(enemy)
                     enemy.attack_timer = cooldown
                     self.health -= max(1, incoming_damage - self.armor_value)
+                    if enemy.kind == "boss15":
+                        self._apply_boss15_poison()
                     self.message = f"{enemy.name} hit you!"
                     self.message_timer = 0.8
                     if self.health <= 0:
@@ -879,31 +1243,19 @@ class DungeonGame:
             self._advance_stage()
 
     def _update_boss6(self, boss: Enemy, dt: float) -> None:
-        """Teleport around the arena and strike nearby players for 50 health."""
-        boss.teleport_timer = max(0.0, boss.teleport_timer - dt)
+        """Teleport the player and strike for 50 health on a cooldown."""
         boss.special_timer = max(0.0, boss.special_timer - dt)
-        if boss.teleport_timer == 0:
-            destinations = [
-                position
-                for position in BOSS6_TELEPORT_POSITIONS
-                if position != (boss.x, boss.y)
-                and not self.is_wall(*position)
-                and math.hypot(position[0] - self.x, position[1] - self.y) >= 2.0
-            ]
-            if destinations:
-                boss.x, boss.y = self.rng.choice(destinations)
-                self.message = "Boss 6 teleports across the arena!"
-                self.message_timer = 1.0
-            boss.teleport_timer = BOSS6_TELEPORT_INTERVAL
 
         if boss.special_timer == 0 and math.hypot(boss.x - self.x, boss.y - self.y) <= 4.5:
             self.health -= BOSS6_SPECIAL_DAMAGE
             boss.special_timer = BOSS6_SPECIAL_INTERVAL
-            self.message = "Boss 6 unleashes its power! You lose 50 health!"
+            self._teleport_player_from_boss6(boss)
+            self.message = "Boss 6 teleports you! Its power takes 50 health!"
             self.message_timer = 1.5
             if self.health <= 0:
                 self._begin_death()
 
+<<<<<<< Updated upstream
     def _update_boss7(self, boss: Enemy, dt: float) -> None:
         """Slam the whole pit. Melee and chase are handled by the shared loop."""
         boss.special_timer = max(0.0, boss.special_timer - dt)
@@ -939,6 +1291,61 @@ class DungeonGame:
         )
         self.enemies.append(nxt)
         return nxt
+=======
+    def _teleport_player_from_boss6(self, boss: Enemy) -> None:
+        destinations = [
+            position
+            for position in BOSS6_PLAYER_TELEPORT_POSITIONS
+            if not self.is_wall(*position)
+            and math.hypot(position[0] - self.x, position[1] - self.y) >= 2.0
+            and math.hypot(position[0] - boss.x, position[1] - boss.y) >= 2.5
+            and all(
+                not enemy.alive
+                or enemy is boss
+                or math.hypot(position[0] - enemy.x, position[1] - enemy.y) >= 1.5
+                for enemy in self.enemies
+            )
+        ]
+        if not destinations:
+            destinations = [
+                position
+                for position in BOSS6_PLAYER_TELEPORT_POSITIONS
+                if not self.is_wall(*position)
+                and math.hypot(position[0] - self.x, position[1] - self.y) >= 2.0
+            ]
+        if destinations:
+            self.x, self.y = self.rng.choice(destinations)
+
+    def _update_boss15(self, boss: Enemy, dt: float) -> None:
+        boss.special_timer = max(0.0, boss.special_timer - dt)
+        if boss.special_timer == 0:
+            boss.invisible = not boss.invisible
+            boss.special_timer = BOSS15_INVISIBILITY_INTERVAL
+            if boss.invisible:
+                self.message = "Boss 15 vanished! Watch for the poison!"
+            else:
+                self.message = "Boss 15 reappeared!"
+            self.message_timer = 1.2
+
+    def _apply_boss15_poison(self) -> None:
+        self.poison_timer = BOSS15_POISON_DURATION
+        self.poison_tick_timer = BOSS15_POISON_TICK
+        self.message = "POISONED! Boss 15 is draining your health!"
+        self.message_timer = 1.2
+
+    def _update_poison(self, dt: float) -> None:
+        if self.poison_timer <= 0:
+            return
+        self.poison_timer = max(0.0, self.poison_timer - dt)
+        self.poison_tick_timer = max(0.0, self.poison_tick_timer - dt)
+        if self.poison_tick_timer == 0:
+            self.poison_tick_timer = BOSS15_POISON_TICK
+            self.health = max(0, self.health - BOSS15_POISON_DAMAGE)
+            self.message = "POISONED! -5 health"
+            self.message_timer = 0.8
+            if self.health <= 0:
+                self._begin_death()
+>>>>>>> Stashed changes
 
     def _update_boss6_healer(self, healer: Enemy, dt: float) -> None:
         boss = next(
@@ -1007,13 +1414,21 @@ class DungeonGame:
 
     def _contact_hit(self, enemy: Enemy) -> tuple[int, float]:
         """Damage and cooldown for one enemy melee swing."""
+<<<<<<< Updated upstream
         if enemy.kind == "boss7":
             _hp, damage, _speed, _slam = pit_boss_stats(enemy.tier)
             return damage, 0.9
+=======
+        if enemy.kind in BOSS_LEVEL_KINDS:
+            level = int(enemy.kind.removeprefix("boss"))
+            return 35 + (level - 7) * 3, max(0.35, 0.7 - (level - 7) * 0.025)
+>>>>>>> Stashed changes
         if enemy.kind == "boss3":
             return BOSS3_DAMAGE, 0.55
         if enemy.kind == "warden":
             return BOSS_DAMAGE + 10, 0.6
+        if enemy.kind == "vault_guardian":
+            return VAULT_BOSS_DAMAGE, 0.38
         if enemy.boss:
             return BOSS_DAMAGE, BOSS_ATTACK_INTERVAL
         if self.room_key in ("depths", "abyss", "spiral"):
@@ -1022,11 +1437,21 @@ class DungeonGame:
 
     def _chase_speed(self, enemy: Enemy) -> float:
         """Move speed while an enemy is chasing a player."""
+<<<<<<< Updated upstream
         if enemy.kind == "boss7":
             _hp, _damage, speed, _slam = pit_boss_stats(enemy.tier)
             return speed
+=======
+        if enemy.kind in BOSS_LEVEL_KINDS:
+            level = int(enemy.kind.removeprefix("boss"))
+            if level == 15:
+                return BOSS15_SPEED
+            return min(1.25, 0.9 + (level - 7) * 0.035)
+>>>>>>> Stashed changes
         if enemy.kind == "boss3":
             return BOSS3_SPEED
+        if enemy.kind == "vault_guardian":
+            return VAULT_BOSS_SPEED
         if enemy.kind == "warden":
             return BOSS_SPEED + 0.2
         if enemy.boss:
@@ -1047,6 +1472,8 @@ class DungeonGame:
             incoming_damage, cooldown = self._contact_hit(enemy)
             self._hurt_cooldown = cooldown
             self.health -= max(1, incoming_damage - self.armor_value)
+            if enemy.kind == "boss15":
+                self._apply_boss15_poison()
             self.message = f"{enemy.name} hit you!"
             self.message_timer = 0.8
             if self.health <= 0:
@@ -1066,8 +1493,13 @@ class DungeonGame:
     def _respawn(self) -> None:
         self.health = 100
         self.respawn_timer = 0.0
+        self.poison_timer = 0.0
+        self.poison_tick_timer = 0.0
         if self.net_role == "solo":
-            self._load_stage(self.stage_index)
+            if self.vault_active:
+                self._load_room("depths")
+            else:
+                self._load_stage(self.stage_index)
         else:
             # Co-op death reloads this player only. The host keeps the enemies.
             self.x, self.y = self._coop_spawn()
@@ -1107,7 +1539,6 @@ class DungeonGame:
                 "alive": enemy.alive,
                 "boss": enemy.boss,
                 "kind": enemy.kind,
-                "teleport_timer": round(enemy.teleport_timer, 3),
                 "special_timer": round(enemy.special_timer, 3),
                 "heal_timer": round(enemy.heal_timer, 3),
                 "tier": enemy.tier,
@@ -1128,6 +1559,8 @@ class DungeonGame:
             "enemies": enemies,
             "loot": loot,
             "grants": grants,
+            "golden_keys": self.golden_keys,
+            "vault_active": self.vault_active,
             "won": self.won,
         }
 
@@ -1144,12 +1577,15 @@ class DungeonGame:
                 slot = index
                 break
         self.net_slot = slot
-        if self._applied_room != room_key or self.campaign_mode != campaign:
+        vault_active = bool(snap.get("vault_active", False))
+        if self._applied_room != room_key or self.campaign_mode != campaign or self.vault_active != vault_active:
             health = self.health
             potions = self.health_potions
+            golden_keys = int(snap.get("golden_keys", self.golden_keys))
             weapon_name, weapon_bonus = self.weapon_name, self.weapon_bonus
             armor_name, armor_value = self.armor_name, self.armor_value
             self.campaign_mode = campaign
+            self.vault_active = vault_active
             self._load_room(room_key)
             self.health = health
             self.health_potions = potions
@@ -1157,6 +1593,7 @@ class DungeonGame:
             self.weapon_bonus = weapon_bonus
             self.armor_name = armor_name
             self.armor_value = armor_value
+            self.golden_keys = golden_keys
             self.x, self.y = self._coop_spawn()
             self._applied_room = room_key
         catalog = _loot_by_name()
@@ -1174,9 +1611,6 @@ class DungeonGame:
                     boss=bool(raw.get("boss")),
                     kind=str(raw.get("kind", "zombie")),
                     alive=bool(raw.get("alive", True)),
-                    teleport_timer=float(
-                        raw.get("teleport_timer", BOSS6_TELEPORT_INTERVAL)
-                    ),
                     special_timer=float(
                         raw.get("special_timer", BOSS6_SPECIAL_INTERVAL)
                     ),
@@ -1501,7 +1935,7 @@ def cast_ray(game: DungeonGame, ray_angle: float) -> float:
 
 
 def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_font: pg.font.Font) -> None:
-    horizon = SCREEN_H // 2
+    horizon = SCREEN_H // 2 - int(game.pitch * 180) + int(game.jump_height * 55)
     forest = getattr(game, "theme", "dungeon") == "forest"
     if forest:
         # Bright daylight grove: sky + grass instead of crypt gloom.
@@ -1610,6 +2044,7 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
         center_y = horizon + int(SCREEN_H * 0.16 / distance)
         icon = pg.Rect(screen_x - size // 2, center_y - size // 2, size, size)
         pg.draw.circle(screen, (24, 22, 29), icon.center, size // 2 + 5)
+<<<<<<< Updated upstream
         if drop.loot.name == "67 Shark":
             draw_shark(
                 screen,
@@ -1617,6 +2052,16 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
                 max(28, size * 2),
                 phase=pg.time.get_ticks() * 0.006,
             )
+=======
+        if drop.loot.name == GOLDEN_KEY_LOOT.name:
+            key_image = _load_golden_key_image()
+            if key_image is not None:
+                key_image = pg.transform.smoothscale(key_image, (size, size))
+                screen.blit(key_image, key_image.get_rect(center=icon.center))
+            else:
+                pg.draw.rect(screen, drop.loot.color, icon, border_radius=max(2, size // 5))
+                pg.draw.rect(screen, (240, 233, 202), icon, 2, border_radius=max(2, size // 5))
+>>>>>>> Stashed changes
         else:
             pg.draw.rect(screen, drop.loot.color, icon, border_radius=max(2, size // 5))
             pg.draw.rect(screen, (240, 233, 202), icon, 2, border_radius=max(2, size // 5))
@@ -1625,6 +2070,8 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
             screen.blit(loot_label, loot_label.get_rect(center=(screen_x, icon.top - 10)))
 
     for enemy in sprites:
+        if enemy.kind == "boss15" and enemy.invisible:
+            continue
         dx, dy = enemy.x - game.x, enemy.y - game.y
         distance = math.hypot(dx, dy)
         relative_angle = (math.atan2(dy, dx) - game.angle + math.pi) % (2 * math.pi) - math.pi
@@ -1634,6 +2081,7 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
         # Bear is largest (Bloxd: almost player height). Deer a bit shorter. Ghost tall/floaty.
         scale = (
             0.9 if enemy.kind == "boss6"
+            else 0.88 if enemy.kind in BOSS_LEVEL_KINDS
             else 0.82 if enemy.kind == "boss3"
             else 0.78 if enemy.kind == "warden"
             else 0.95 if enemy.boss
@@ -1645,8 +2093,35 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
         ray_index = min(RAY_COUNT - 1, max(0, screen_x // RAY_WIDTH))
         if distance >= depths[ray_index]:
             continue
+<<<<<<< Updated upstream
         if enemy.kind == "boss6":
             bounds = draw_boss_ghost(screen, screen_x, center_y, size, enemy.walk_phase)
+=======
+        if enemy.kind in BOSS_LEVEL_KINDS:
+            boss_level = int(enemy.kind.removeprefix("boss"))
+            boss_variant = boss_level % 3
+            if boss_variant == 1:
+                bounds = draw_boss_bear(screen, screen_x, center_y, size)
+                boss_colors = ((255, 190, 130), (185, 75, 55))
+            elif boss_variant == 2:
+                bounds = draw_boss_ghost(screen, screen_x, center_y, size)
+                boss_colors = ((150, 225, 255), (70, 145, 220))
+            else:
+                bounds = draw_boss_deer(screen, screen_x, center_y, size)
+                boss_colors = ((240, 205, 145), (170, 115, 55))
+            _draw_boss_chrome(
+                screen,
+                big_font,
+                bounds,
+                enemy.name.upper(),
+                enemy.hp,
+                enemy.max_hp,
+                label_color=boss_colors[0],
+                bar_color=boss_colors[1],
+            )
+        elif enemy.kind == "boss6":
+            bounds = draw_boss_ghost(screen, screen_x, center_y, size)
+>>>>>>> Stashed changes
             _draw_boss_chrome(
                 screen,
                 big_font,
@@ -1715,12 +2190,24 @@ def draw_world(screen: pg.Surface, game: DungeonGame, font: pg.font.Font, big_fo
                 body_color, highlight, eye_color = (45, 95, 145), (100, 190, 235), (255, 90, 90)
             else:
                 body_color, highlight, eye_color = (65, 110, 67), (105, 145, 83), (255, 71, 51)
-            pg.draw.ellipse(screen, (30, 43, 34), sprite_rect.inflate(size // 4, size // 12))
-            pg.draw.rect(screen, body_color, sprite_rect, border_radius=max(2, size // 7))
-            pg.draw.rect(screen, highlight, (sprite_rect.x + size // 9, sprite_rect.y + size // 10, size * 4 // 9, size // 4), border_radius=5)
-            eye_y = sprite_rect.y + size // 3
-            for eye_x in (sprite_rect.x + size // 5, sprite_rect.right - size // 5):
-                pg.draw.circle(screen, eye_color, (eye_x, eye_y), max(2, size // 20))
+            if enemy.kind not in ("boss6_healer", "boss6_guardian"):
+                # Bloxd.io-inspired blocky zombie: square green head, torso, and arms.
+                head = pg.Rect(sprite_rect.centerx - size // 4, sprite_rect.y, size // 2, size // 3)
+                pg.draw.rect(screen, (94, 145, 72), head)
+                pg.draw.rect(screen, (70, 115, 58), (head.x, head.bottom - size // 10, head.width, size // 10))
+                pg.draw.rect(screen, (76, 96, 72), (sprite_rect.centerx - size // 5, head.bottom, size * 2 // 5, size // 2))
+                pg.draw.rect(screen, (62, 118, 67), (sprite_rect.left - size // 12, head.bottom + size // 10, size // 5, size // 2))
+                pg.draw.rect(screen, (62, 118, 67), (sprite_rect.right - size // 7, head.bottom + size // 10, size // 5, size // 2))
+                eye_y = head.centery
+                pg.draw.rect(screen, eye_color, (head.x + size // 10, eye_y, size // 8, max(3, size // 15)))
+                pg.draw.rect(screen, eye_color, (head.right - size // 5, eye_y, size // 8, max(3, size // 15)))
+            else:
+                pg.draw.ellipse(screen, (30, 43, 34), sprite_rect.inflate(size // 4, size // 12))
+                pg.draw.rect(screen, body_color, sprite_rect, border_radius=max(2, size // 7))
+                pg.draw.rect(screen, highlight, (sprite_rect.x + size // 9, sprite_rect.y + size // 10, size * 4 // 9, size // 4), border_radius=5)
+                eye_y = sprite_rect.y + size // 3
+                for eye_x in (sprite_rect.x + size // 5, sprite_rect.right - size // 5):
+                    pg.draw.circle(screen, eye_color, (eye_x, eye_y), max(2, size // 20))
 
     draw_held_item(screen, game)
     draw_hud(screen, game, font)
@@ -1934,7 +2421,7 @@ def draw_held_item(screen: pg.Surface, game: DungeonGame) -> None:
     if game.attack_flash > 0:
         swing = (0.16 - game.attack_flash) / 0.16
     base_x = SCREEN_W - 160
-    base_y = SCREEN_H - 130 + int(bob)
+    base_y = SCREEN_H - 130 + int(bob) + int(game.jump_height * 35)
 
     if game.selected_slot in (0, 2) and (game.selected_slot == 0 or game.weapon_bonus > 0):
         # Minecraft-style pixel sword in the lower-right (swings on attack).
@@ -1942,11 +2429,32 @@ def draw_held_item(screen: pg.Surface, game: DungeonGame) -> None:
         cy = base_y - int(swing * 50)
         angle = -28.0 - swing * 55.0
         blit_minecraft_sword(screen, game.weapon_name, (cx, cy), pixel=10, angle_deg=angle)
+<<<<<<< Updated upstream
     elif game.selected_slot == 4 and game.shark_kept:
         cx = base_x - int(swing * 110)
         cy = base_y - int(swing * 50)
         angle = -28.0 - swing * 55.0
         draw_shark(screen, (cx, cy), 150, phase=pg.time.get_ticks() * 0.006)
+=======
+    elif game.selected_slot == 3:
+        recoil = int(swing * 35)
+        pg.draw.rect(screen, (145, 150, 160), (base_x + 35 - recoil, base_y + 20, 118, 34), border_radius=8)
+        pg.draw.rect(screen, (65, 68, 76), (base_x + 55 - recoil, base_y + 50, 38, 72), border_radius=7)
+        pg.draw.circle(screen, (45, 48, 56), (base_x + 145 - recoil, base_y + 37), 16)
+    elif game.selected_slot == 4:
+        recoil = int(swing * 45)
+        pg.draw.rect(screen, (105, 112, 122), (base_x - 15 - recoil, base_y + 22, 180, 38), border_radius=7)
+        pg.draw.rect(screen, (70, 74, 82), (base_x + 60 - recoil, base_y + 56, 48, 55), border_radius=6)
+        pg.draw.rect(screen, (48, 52, 60), (base_x - 45 - recoil, base_y + 28, 45, 18), border_radius=4)
+    elif game.selected_slot == 5:
+        swing_x = base_x - int(swing * 120)
+        swing_y = base_y - int(swing * 70)
+        pg.draw.rect(screen, (104, 73, 48), (swing_x + 84, swing_y + 50, 14, 105), border_radius=3)
+        pg.draw.rect(screen, (117, 121, 127), (swing_x + 65, swing_y + 20, 52, 48), border_radius=3)
+        pg.draw.rect(screen, (185, 190, 197), (swing_x + 71, swing_y + 26, 40, 36), border_radius=2)
+        pg.draw.rect(screen, (95, 99, 105), (swing_x + 71, swing_y + 26, 12, 12))
+        pg.draw.rect(screen, (95, 99, 105), (swing_x + 99, swing_y + 50, 12, 12))
+>>>>>>> Stashed changes
     elif game.selected_slot == 1:
         # Health potion bottle in the lower-right hand.
         raise_y = int(swing * 50)
@@ -2027,6 +2535,8 @@ def draw_minimap(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> p
             pg.draw.rect(screen, tile_color, rect)
 
     for enemy in game.living_enemies:
+        if enemy.kind == "boss15" and enemy.invisible:
+            continue
         px, py = to_screen(enemy.x, enemy.y)
         if enemy.boss or enemy.kind in ("boss6_healer", "boss6_guardian"):
             if enemy.kind == "boss3":
@@ -2086,13 +2596,15 @@ def draw_minimap(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> p
 
 def draw_hud(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> None:
     panel_top = 42 if game.net_role != "solo" else 14
-    panel = pg.Rect(16, panel_top, 270, 104)
+    panel = pg.Rect(16, panel_top, 270, 126)
     pg.draw.rect(screen, (10, 12, 21), panel, border_radius=8)
     pg.draw.rect(screen, (78, 78, 94), panel, 1, border_radius=8)
     screen.blit(font.render(f"HEALTH  {game.health}", True, (255, 146, 151)), (28, panel_top + 8))
     screen.blit(font.render(f"ZOMBIES  {sum(not e.boss for e in game.living_enemies)}", True, (180, 218, 163)), (28, panel_top + 32))
     screen.blit(font.render(f"WEAPON  {game.weapon_name}  (+{game.weapon_bonus})", True, (232, 187, 133)), (28, panel_top + 56))
     screen.blit(font.render(f"ARMOR  {game.armor_name}  (-{game.armor_value})", True, (178, 221, 175)), (28, panel_top + 78))
+    if game.poison_timer > 0:
+        screen.blit(font.render(f"POISON  {game.poison_timer:.1f}s", True, (120, 255, 120)), (28, panel_top + 102))
     minimap = draw_minimap(screen, game, font)
     if game.campaign_mode:
         stage_text = f"CAMPAIGN {game.stage_index + 1}/{len(CAMPAIGN_KEYS)}  {game.stage_name}"
@@ -2116,14 +2628,19 @@ def draw_hud(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> None:
             status = f"PROTECTORS {protectors}" if protectors else "VULNERABLE"
             label_text = f"BOSS 6  {boss.hp}/{boss.max_hp}  {status}"
         else:
-            label_text = f"BOSS {boss.name}  {boss.hp}/{boss.max_hp}"
+            status = "INVISIBLE" if boss.kind == "boss15" and boss.invisible else "VISIBLE"
+            label_text = (
+                f"BOSS {boss.name}  {boss.hp}/{boss.max_hp}  {status}"
+                if boss.kind == "boss15"
+                else f"BOSS {boss.name}  {boss.hp}/{boss.max_hp}"
+            )
         label = font.render(label_text, True, (255, 239, 223))
         screen.blit(label, label.get_rect(center=boss_bar.center))
     cross = SCREEN_W // 2, SCREEN_H // 2
     pg.draw.line(screen, (235, 236, 220), (cross[0] - 8, cross[1]), (cross[0] + 8, cross[1]), 2)
     pg.draw.line(screen, (235, 236, 220), (cross[0], cross[1] - 8), (cross[0], cross[1] + 8), 2)
     draw_hotbar(screen, game, font)
-    hint = font.render("WASD move  |  Mouse look  |  1-5 select  |  Click / Space use  |  R restart", True, (205, 206, 214))
+    hint = font.render("WASD move  |  Mouse look  |  Space jump  |  1-7 select  |  Click use  |  R restart", True, (205, 206, 214))
     screen.blit(hint, hint.get_rect(center=(SCREEN_W // 2, SCREEN_H - 12)))
 
 
@@ -2138,8 +2655,14 @@ def draw_hotbar(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> No
         "Blade",
         "Potion",
         game.weapon_name[:9] if game.weapon_bonus else "",
+        "Pistol",
+        "Rifle",
+        "Minecraft Mace",
         game.armor_name[:9] if game.armor_value else "",
+<<<<<<< Updated upstream
         "67 Shark" if game.shark_kept else "",
+=======
+>>>>>>> Stashed changes
     )
 
     for index in range(HOTBAR_SIZE):
@@ -2168,7 +2691,23 @@ def draw_hotbar(screen: pg.Surface, game: DungeonGame, font: pg.font.Font) -> No
                 screen, game.weapon_name, (slot.centerx, top + 30), pixel=2, angle_deg=-35.0
             )
             count = f"+{game.weapon_bonus}"
-        elif index == 3 and game.armor_value:
+        elif index == 3:
+            pg.draw.rect(screen, (145, 150, 160), (x + 18, top + 27, 38, 10), border_radius=3)
+            pg.draw.rect(screen, (92, 96, 106), (x + 25, top + 35, 12, 12), border_radius=2)
+            pg.draw.circle(screen, (55, 58, 68), (x + 49, top + 32), 5)
+            count = "INF"
+        elif index == 4:
+            pg.draw.rect(screen, (105, 112, 122), (x + 12, top + 28, 48, 9), border_radius=3)
+            pg.draw.rect(screen, (70, 74, 82), (x + 25, top + 36, 12, 9), border_radius=2)
+            pg.draw.rect(screen, (50, 54, 62), (x + 10, top + 31, 12, 5), border_radius=2)
+            count = "INF"
+        elif index == 5:
+            pg.draw.rect(screen, (104, 73, 48), (x + 34, top + 32, 6, 20), border_radius=2)
+            pg.draw.rect(screen, (117, 121, 127), (x + 25, top + 14, 24, 21), border_radius=2)
+            pg.draw.rect(screen, (185, 190, 197), (x + 28, top + 17, 18, 15))
+            pg.draw.rect(screen, (95, 99, 105), (x + 28, top + 17, 6, 6))
+            count = "INF"
+        elif index == 6 and game.armor_value:
             pg.draw.polygon(
                 screen,
                 (177, 219, 167),
@@ -2198,6 +2737,9 @@ def menu_entries() -> list[tuple[str, str]]:
     return entries
 
 
+MENU_VISIBLE_COUNT = 7
+
+
 def draw_menu(
     screen: pg.Surface,
     font: pg.font.Font,
@@ -2212,11 +2754,20 @@ def draw_menu(
     screen.blit(sub, sub.get_rect(center=(SCREEN_W // 2, 88)))
 
     entries = menu_entries()
+<<<<<<< Updated upstream
     row_h = 36
     gap = max(40, min(52, (SCREEN_H - 150) // max(1, len(entries))))
     for index, (_key, label) in enumerate(entries):
         y = 108 + index * gap
         row = pg.Rect(120, y, SCREEN_W - 240, row_h)
+=======
+    first_visible = _first_visible_menu_index(len(entries), selected)
+    visible_entries = entries[first_visible : first_visible + MENU_VISIBLE_COUNT]
+    for offset, (_key, label) in enumerate(visible_entries):
+        index = first_visible + offset
+        y = 112 + offset * 48
+        row = pg.Rect(120, y, SCREEN_W - 240, 44)
+>>>>>>> Stashed changes
         active = index == selected
         pg.draw.rect(screen, (50, 70, 50) if active else (22, 26, 38), row, border_radius=8)
         pg.draw.rect(screen, (180, 255, 160) if active else (70, 80, 100), row, 2, border_radius=8)
@@ -2224,8 +2775,14 @@ def draw_menu(
         text = font.render(f"{index + 1}.  {label}", True, color)
         screen.blit(text, (row.x + 18, row.y + 12))
 
-    hint = font.render("↑↓ / W S select   ·   Enter play   ·   Esc quit", True, (160, 170, 190))
+    hint = font.render("↑↓ / PgUp PgDn / wheel select   ·   Enter play   ·   Esc quit", True, (160, 170, 190))
     screen.blit(hint, hint.get_rect(center=(SCREEN_W // 2, SCREEN_H - 28)))
+
+
+def _first_visible_menu_index(total: int, selected: int) -> int:
+    if total <= MENU_VISIBLE_COUNT:
+        return 0
+    return max(0, min(selected - MENU_VISIBLE_COUNT // 2, total - MENU_VISIBLE_COUNT))
 
 
 def draw_lan_bar(screen: pg.Surface, font: pg.font.Font, *, code: str, role: str, count: int) -> None:
@@ -2245,8 +2802,11 @@ def _draw_choice_rows(
     top: int,
 ) -> None:
     """Draw a vertical list of selectable rows."""
-    for index, (_key, label) in enumerate(entries):
-        y = top + index * 48
+    first_visible = _first_visible_menu_index(len(entries), selected)
+    visible_entries = entries[first_visible : first_visible + MENU_VISIBLE_COUNT]
+    for offset, (_key, label) in enumerate(visible_entries):
+        index = first_visible + offset
+        y = top + offset * 48
         row = pg.Rect(120, y, SCREEN_W - 240, 40)
         active = index == selected
         pg.draw.rect(screen, (50, 70, 50) if active else (22, 26, 38), row, border_radius=8)
@@ -2377,6 +2937,10 @@ def main() -> int:
                         menu_index = (menu_index - 1) % menu_count
                     elif event.key in (pg.K_DOWN, pg.K_s):
                         menu_index = (menu_index + 1) % menu_count
+                    elif event.key == pg.K_PAGEUP:
+                        menu_index = max(0, menu_index - MENU_VISIBLE_COUNT)
+                    elif event.key == pg.K_PAGEDOWN:
+                        menu_index = min(menu_count - 1, menu_index + MENU_VISIBLE_COUNT)
                     elif event.key in (pg.K_RETURN, pg.K_SPACE):
                         activate_menu(menu_index)
                     elif pg.K_1 <= event.key <= pg.K_9:
@@ -2422,12 +2986,20 @@ def main() -> int:
                         if session is not None and session.host:
                             game.net_role = "host"
                             game.net_id = session.player_id
-                    elif game.health > 0 and event.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5):
+                    elif game.health > 0 and pg.K_1 <= event.key <= pg.K_7:
                         game.select_slot(event.key - pg.K_1)
                     elif game.health > 0 and event.key == pg.K_SPACE:
-                        game.use_selected_item()
+                        game.jump()
+            elif scene == "menu" and event.type == pg.MOUSEWHEEL:
+                menu_index = (menu_index - event.y) % menu_count
+            elif scene == "menu" and event.type == pg.MOUSEBUTTONDOWN:
+                if event.button == 4:
+                    menu_index = (menu_index - 1) % menu_count
+                elif event.button == 5:
+                    menu_index = (menu_index + 1) % menu_count
             elif scene == "play" and event.type == pg.MOUSEMOTION and game.health > 0:
                 game.angle += event.rel[0] * MOUSE_SENSITIVITY
+                game.pitch = max(-1.1, min(1.1, game.pitch - event.rel[1] * MOUSE_SENSITIVITY))
             elif (
                 scene == "play"
                 and event.type == pg.MOUSEBUTTONDOWN
